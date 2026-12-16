@@ -50,6 +50,7 @@ const (
 	ActionIssued     = "issued"     // new certificate issued and deployed
 	ActionRedeployed = "redeployed" // stored certificate is fresh, deployed again instead of reissuing
 	ActionDryRun     = "dry-run"    // would issue, nothing changed
+	ActionFailed     = "failed"     // issue failed, nothing deployed
 )
 
 // Rotator renews certificates.
@@ -70,7 +71,8 @@ type Rotator struct {
 // Result describes what happened to one certificate.
 type Result struct {
 	Name      string
-	DaysLeft  int // as seen by the probe before any action, meaningless when Err is set
+	Probed    bool // the probe answered, DaysLeft is valid
+	DaysLeft  int  // as seen by the probe before any action
 	Threshold int
 	Action    string
 	Deployed  []string // target ids deployed successfully in this cycle
@@ -112,7 +114,7 @@ func (r *Rotator) process(ctx context.Context, cert config.Certificate) Result {
 		res.Err = errors.Join(res.Err, err)
 		return res
 	}
-	res.DaysLeft = bundle.DaysLeft(notAfter, r.now())
+	res.Probed, res.DaysLeft = true, bundle.DaysLeft(notAfter, r.now())
 	if res.DaysLeft > res.Threshold && !r.Force {
 		log.Printf("[INFO] %s: %d days left, threshold %d, nothing to do", cert.Name, res.DaysLeft, res.Threshold)
 		return res
@@ -145,10 +147,12 @@ func (r *Rotator) issueAndDeploy(ctx context.Context, cert config.Certificate, r
 	b, err := r.Issuer.Issue(ctx, acme.Request{Name: cert.Name, Domains: cert.Domains, Provider: cert.Provider(r.DNS)})
 	if err != nil {
 		res.Err = errors.Join(res.Err, fmt.Errorf("failed to issue: %w", err))
+		res.Action = ActionFailed
 		return res
 	}
 	if err := r.Store.Save(b, r.now(), targetIDs(cert.Targets)); err != nil {
 		res.Err = errors.Join(res.Err, fmt.Errorf("failed to store issued certificate: %w", err))
+		res.Action = ActionFailed
 		return res
 	}
 	res.Action = ActionIssued

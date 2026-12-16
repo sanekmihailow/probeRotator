@@ -12,7 +12,8 @@ blackbox_exporter and the lego binary are installed on the same vm as proberotat
 Issuers (`--issuer` / `PROBEROTATOR_ISSUER`):
 - `lego-cli` (default): runs the lego v5 binary (`--lego` / `PROBEROTATOR_LEGO`), every lego dns provider works;
   lego keeps its account and files in `<storage>/lego`, certificates named by `--cert.name` (the config name)
-- `lego-lib` (fallback): lego compiled in, only the providers listed in `pkg/acme/providers.go`; account in `<storage>/accounts`
+- `lego-lib` (fallback): lego v5 library compiled in, only the providers listed in `pkg/acme/providers.go`;
+  account in `<storage>/accounts`
 
 Delivery is push over ssh/sftp, or pull by an agent running on the target host. The same integration code serves both.
 Integrations: nginx first; apache, caddy, traefik, tomcat, docker and kubernetes later.
@@ -31,18 +32,21 @@ pkg/probe/             Blackbox (/probe, text format) and Prometheus (/api/v1/qu
 pkg/store/             <dir>/certs/<name>/{fullchain,chain,key}.pem + meta.json (written last, holds fingerprint and pending targets), flock
 pkg/acme/              CLI (runs `lego run ...`, reads <path>/certificates/<name>.{crt,key,issuer.crt}, checks version and
                        providers via `lego dnshelp`) and Lib (lego compiled in, explicit provider list); both are rotator.Issuer
-pkg/deliver/           Pusher: ssh targets via executor.Remote + integration, agent targets are left for the agent to pull
+pkg/deliver/           Pusher: ssh targets via executor.Remote + integration, agent targets are left for the agent to pull;
+                       Server: daemon http api (GET /v1/certs/{name} bearer + etag, /metrics, /ping);
+                       Agent: pulls with If-None-Match, rebuilds the bundle from pem, installs via executor.Local
+pkg/metrics/           tiny registry rendering the prometheus text format
 pkg/rotator/           one cycle per certificate; consumer interfaces Prober, Issuer, Deployer, Store + mocks/
 internal/sshtest/      openssh-server container with a sudo user, key and known_hosts, for tests
 internal/pebbletest/   pebble + challtestsrv containers, for tests
-deployments/           examples: blackbox.yml with the tls_expiry module
+deployments/           blackbox.yml (tls_expiry module), config/agent/env examples (loaded by a test), systemd units
 ```
 
 Commands: `validate` (config summary, dns provider credentials), `check` (probe, print days left and the decision,
-changes nothing), `run` (one renewal cycle: `--dry-run`, `--force`, `--cert name`; storage via `--storage`/`PROBEROTATOR_STORAGE`).
+changes nothing), `run` (one renewal cycle: `--dry-run`, `--force`, `--cert name`; storage via `--storage`/`PROBEROTATOR_STORAGE`),
+`daemon` (cycles every `--interval`, holds the storage lock, serves the api), `agent` (pull on a target host, `--once`).
 
-Planned, see `.md/PLAN_0.md`:
-daemon (interval loop, `/metrics`, agent api server), agent (pull), `pkg/metrics`.
+Planned, see `.md/PLAN_0.md`: integrations beyond nginx (apache, caddy, traefik, tomcat, docker, kubernetes), Dockerfile, ci.
 
 ### Key rules of the domain
 
@@ -55,7 +59,9 @@ daemon (interval loop, `/metrics`, agent api server), agent (pull), `pkg/metrics
 - when the stored certificate expires later than the served one, it is redeployed instead of reissued; compare with the
   served expiry, not with the threshold: cas issue short-lived (6 day) certificates too
 - a stored certificate whose domains differ from the config is ignored, pending deploys of it are dropped
-- dns provider credentials are checked at start (`validate`, `run`), not at renewal time
+- dns provider credentials are checked at start (`validate`, `run`, `daemon`), not at renewal time
+- the daemon refuses to serve private keys to agents over plain http unless `--allow-plain-http`; agent tokens come
+  from env vars named in `token_env`, compared in constant time; an unknown certificate answers 401 like a bad token
 - nginx deploy is idempotent by leaf fingerprint: stage in a temp dir as the ssh user, `install` to `*.new` with final
   owner/mode (key 0600), back up to `*.bak`, swap, `nginx -t`, roll back on failure, reload on success
 - lego-lib registers dns providers explicitly in `pkg/acme/providers.go` (cloudflare, selectel, selectelv2, exec): lego's

@@ -60,7 +60,8 @@ func Start(t *testing.T) Server {
 		testcontainers.WithEnv(map[string]string{"PEBBLE_VA_NOSLEEP": "1", "PEBBLE_WFE_NONCEREJECT": "0"}),
 		testcontainers.WithExposedPorts("14000/tcp"),
 		network.WithNetwork([]string{"pebble"}, nw),
-		testcontainers.WithWaitStrategy(wait.ForListeningPort("14000/tcp")),
+		// the docker proxy opens the port before pebble serves it, wait for pebble's own log line
+		testcontainers.WithWaitStrategy(wait.ForAll(wait.ForListeningPort("14000/tcp"), wait.ForLog("ACME directory available"))),
 	)
 	testcontainers.CleanupContainer(t, pebble)
 	require.NoError(t, err)

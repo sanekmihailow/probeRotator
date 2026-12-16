@@ -1,0 +1,8 @@
+# proberotator agent config: /etc/proberotator/agent.yml on a target host
+certificates:
+  - name: example                  # certificates[].name on the rotator
+    integration: nginx
+    nginx:
+      cert_path: /etc/nginx/ssl/example.com.crt
+      key_path: /etc/nginx/ssl/example.com.key
+      owner: root:root

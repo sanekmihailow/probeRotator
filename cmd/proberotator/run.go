@@ -96,7 +96,7 @@ func selectCerts(all []config.Certificate, names []string) ([]config.Certificate
 func logSummary(results []rotator.Result) {
 	for _, r := range results {
 		parts := []string{fmt.Sprintf("action=%s", r.Action)}
-		if r.Err == nil || r.Action != rotator.ActionNone {
+		if r.Probed {
 			parts = append(parts, fmt.Sprintf("days_left=%d threshold=%d", r.DaysLeft, r.Threshold))
 		}
 		if len(r.Deployed) > 0 {

@@ -100,3 +100,12 @@ func TestLoadAgent(t *testing.T) {
 	_, err = LoadAgent("testdata/agent_invalid.yml")
 	require.ErrorContains(t, err, "missing nginx options")
 }
+
+func TestLoad_DeploymentExamples(t *testing.T) {
+	c, err := Load("../../deployments/config.example.yml")
+	require.NoError(t, err, "deployments/config.example.yml must stay valid")
+	assert.NotEmpty(t, c.Certificates)
+	a, err := LoadAgent("../../deployments/agent.example.yml")
+	require.NoError(t, err, "deployments/agent.example.yml must stay valid")
+	assert.NotEmpty(t, a.Certificates)
+}

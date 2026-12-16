@@ -1,0 +1,17 @@
+# daemon: renewal cycles on an interval, /metrics and the agent api
+[Unit]
+Description=proberotator daemon
+After=network-online.target prometheus-blackbox-exporter.service
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/proberotator/proberotator.env
+ExecStart=/usr/local/bin/proberotator daemon
+User=proberotator
+StateDirectory=proberotator
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

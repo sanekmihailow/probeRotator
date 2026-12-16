@@ -1,0 +1,19 @@
+# agent on a target host: pulls certificates from the daemon, installs them, reloads nginx
+[Unit]
+Description=proberotator agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=PROBEROTATOR_AGENT_CONFIG=/etc/proberotator/agent.yml
+Environment=PROBEROTATOR_SERVER=https://rotator.example.com:8443
+Environment=PROBEROTATOR_AGENT_CA_CERT=/etc/proberotator/api-ca.crt
+EnvironmentFile=/etc/proberotator/agent.env
+ExecStart=/usr/local/bin/proberotator agent
+# root to write into /etc/nginx/ssl and reload nginx
+User=root
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

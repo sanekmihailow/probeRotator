@@ -1,0 +1,48 @@
+# proberotator config: /etc/proberotator/config.yml
+# scalar settings are flags or env vars, see proberotator.env.example
+
+probe:
+  source: blackbox                 # blackbox | prometheus
+  blackbox:
+    url: http://127.0.0.1:9115     # blackbox_exporter on the same vm
+    module: tls_expiry             # see blackbox.yml: reports expiry of expired certificates too
+    timeout: 15s
+  # prometheus:
+  #   url: http://prometheus:9090
+  #   query: 'min(probe_ssl_earliest_cert_expiry{instance="%s"})'   # %s is the probe target
+
+acme:
+  email: admin@example.com
+  directory: https://acme-staging-v02.api.letsencrypt.org/directory   # staging first, then
+  # directory: https://acme-v02.api.letsencrypt.org/directory
+  key_type: ec256                  # ec256 | ec384 | rsa2048 | rsa4096
+
+dns:
+  default_provider: selectel       # lego provider code, credentials in env (SELECTEL_API_TOKEN, CF_DNS_API_TOKEN, ...)
+  # resolvers: ["1.1.1.1:53"]
+  # disable_propagation_check: false
+
+certificates:
+  - name: example                  # file name in storage and lego, a-z 0-9 . _ -
+    domains: [example.com, "*.example.com"]
+    dns_provider: cloudflare       # overrides dns.default_provider
+    renew_before_days: 14          # overrides PROBEROTATOR_RENEW_BEFORE_DAYS for this certificate
+    probe_targets: ["example.com:443", "www.example.com:443"]   # host:port for the tls_expiry module
+    verify: true                   # probe again after deploy
+    targets:
+      - name: web1                 # optional, host by default
+        host: web1.example.com:22
+        user: deploy
+        key_file: /etc/proberotator/id_ed25519
+        known_hosts: /etc/proberotator/known_hosts
+        integration: nginx
+        nginx:
+          cert_path: /etc/nginx/ssl/example.com.crt   # full chain
+          key_path: /etc/nginx/ssl/example.com.key
+          owner: root:root
+          sudo: true               # deploy user needs passwordless sudo for install, cp, mv, nginx -t, systemctl
+          # test_cmd: nginx -t
+          # reload_cmd: systemctl reload nginx
+      - transport: agent           # the agent on web2 pulls the certificate from the daemon
+        agent_id: web2
+        token_env: PROBEROTATOR_AGENT_WEB2_TOKEN

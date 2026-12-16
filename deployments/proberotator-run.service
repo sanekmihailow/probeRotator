@@ -1,0 +1,13 @@
+# one renewal cycle, started by proberotator-run.timer; use it instead of the daemon, not together
+[Unit]
+Description=proberotator renewal cycle
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/proberotator/proberotator.env
+ExecStart=/usr/local/bin/proberotator run
+User=proberotator
+StateDirectory=proberotator
+StateDirectoryMode=0700

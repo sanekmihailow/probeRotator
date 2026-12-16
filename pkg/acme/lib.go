@@ -1,5 +1,5 @@
-// Package acme issues certificates with lego over the dns-01 challenge and keeps the acme
-// account between runs.
+// Package acme issues certificates over the dns-01 challenge with lego v5: CLI runs the lego
+// binary (default), Lib uses lego compiled in (fallback).
 package acme
 
 import (
@@ -19,12 +19,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/go-acme/lego/v4/certcrypto"
-	"github.com/go-acme/lego/v4/certificate"
-	"github.com/go-acme/lego/v4/challenge"
-	"github.com/go-acme/lego/v4/challenge/dns01"
-	"github.com/go-acme/lego/v4/lego"
-	"github.com/go-acme/lego/v4/registration"
+	legoacme "github.com/go-acme/lego/v5/acme"
+	"github.com/go-acme/lego/v5/certcrypto"
+	"github.com/go-acme/lego/v5/certificate"
+	"github.com/go-acme/lego/v5/challenge"
+	"github.com/go-acme/lego/v5/challenge/dns01"
+	"github.com/go-acme/lego/v5/lego"
+	"github.com/go-acme/lego/v5/registration"
 	log "github.com/go-pkgz/lgr"
 
 	"github.com/itvolga/proberotator/pkg/bundle"
@@ -55,8 +56,7 @@ type Request struct {
 	Provider string   // dns provider name
 }
 
-// Issue obtains a new certificate for the request. lego has no cancellation, so ctx is
-// checked only before the order starts.
+// Issue obtains a new certificate for the request.
 func (i *Lib) Issue(ctx context.Context, req Request) (bundle.Bundle, error) {
 	if err := ctx.Err(); err != nil {
 		return bundle.Bundle{}, err
@@ -65,7 +65,7 @@ func (i *Lib) Issue(ctx context.Context, req Request) (bundle.Bundle, error) {
 	if !ok {
 		return bundle.Bundle{}, fmt.Errorf("unsupported key type %q", i.KeyType)
 	}
-	client, err := i.client(keyType)
+	client, err := i.client(ctx)
 	if err != nil {
 		return bundle.Bundle{}, err
 	}
@@ -74,7 +74,7 @@ func (i *Lib) Issue(ctx context.Context, req Request) (bundle.Bundle, error) {
 	}
 
 	log.Printf("[INFO] issuing certificate %s for %s via %s", req.Name, strings.Join(req.Domains, ","), req.Provider)
-	res, err := client.Certificate.Obtain(certificate.ObtainRequest{Domains: req.Domains, Bundle: true})
+	res, err := client.Certificate.Obtain(ctx, certificate.ObtainRequest{Domains: req.Domains, Bundle: true, KeyType: keyType})
 	if err != nil {
 		return bundle.Bundle{}, fmt.Errorf("failed to obtain certificate %s: %w", req.Name, err)
 	}
@@ -87,14 +87,13 @@ func (i *Lib) Issue(ctx context.Context, req Request) (bundle.Bundle, error) {
 }
 
 // client makes a lego client with a registered account, registering it on first use.
-func (i *Lib) client(keyType certcrypto.KeyType) (*lego.Client, error) {
+func (i *Lib) client(ctx context.Context) (*lego.Client, error) {
 	user, err := i.loadAccount()
 	if err != nil {
 		return nil, err
 	}
 	cfg := lego.NewConfig(user)
 	cfg.CADirURL = i.Directory
-	cfg.Certificate.KeyType = keyType
 	if i.HTTPClient != nil {
 		cfg.HTTPClient = i.HTTPClient
 	}
@@ -102,10 +101,10 @@ func (i *Lib) client(keyType certcrypto.KeyType) (*lego.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to make acme client for %s: %w", i.Directory, err)
 	}
-	if user.registration != nil {
+	if user.registration != nil && user.registration.Location != "" {
 		return client, nil
 	}
-	reg, err := client.Registration.Register(registration.RegisterOptions{TermsOfServiceAgreed: true})
+	reg, err := client.Registration.Register(ctx, registration.RegisterOptions{TermsOfServiceAgreed: true})
 	if err != nil {
 		return nil, fmt.Errorf("failed to register acme account %s: %w", i.Email, err)
 	}
@@ -127,11 +126,14 @@ func (i *Lib) setDNSProvider(client *lego.Client, name string) error {
 		return err
 	}
 	var opts []dns01.ChallengeOption
-	if len(i.Resolvers) > 0 {
-		opts = append(opts, dns01.AddRecursiveNameservers(dns01.ParseNameservers(i.Resolvers)))
-	}
 	if i.DisablePropagationCheck {
 		opts = append(opts, dns01.PropagationWait(0, true)) // replaces the dns lookup of the txt record with a no-op
+	}
+	if len(i.Resolvers) > 0 {
+		// lego v5 keeps nameservers in a process-wide dns client
+		dnsOpts := dns01.NewOptions()
+		dnsOpts.RecursiveNameservers = i.Resolvers
+		dns01.SetDefaultClient(dns01.NewClient(dnsOpts))
 	}
 	if err := client.Challenge.SetDNS01Provider(provider, opts...); err != nil {
 		return fmt.Errorf("failed to set dns provider %s: %w", name, err)
@@ -142,13 +144,13 @@ func (i *Lib) setDNSProvider(client *lego.Client, name string) error {
 // account implements registration.User.
 type account struct {
 	email        string
-	key          crypto.PrivateKey
-	registration *registration.Resource
+	key          crypto.Signer
+	registration *legoacme.ExtendedAccount
 }
 
-func (a *account) GetEmail() string                        { return a.email }
-func (a *account) GetRegistration() *registration.Resource { return a.registration }
-func (a *account) GetPrivateKey() crypto.PrivateKey        { return a.key }
+func (a *account) GetEmail() string                           { return a.email }
+func (a *account) GetRegistration() *legoacme.ExtendedAccount { return a.registration }
+func (a *account) GetPrivateKey() crypto.Signer               { return a.key }
 
 // accountPath returns <AccountDir>/<ca host>/<email>, so staging and production accounts never mix.
 func (i *Lib) accountPath() (string, error) {
@@ -184,7 +186,7 @@ func (i *Lib) loadAccount() (*account, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read account registration: %w", err)
 	}
-	var reg registration.Resource
+	var reg legoacme.ExtendedAccount
 	if err := json.Unmarshal(data, &reg); err != nil {
 		return nil, fmt.Errorf("failed to decode account registration: %w", err)
 	}
@@ -192,7 +194,7 @@ func (i *Lib) loadAccount() (*account, error) {
 	return acc, nil
 }
 
-func (i *Lib) saveRegistration(reg *registration.Resource) error {
+func (i *Lib) saveRegistration(reg *legoacme.ExtendedAccount) error {
 	dir, err := i.accountPath()
 	if err != nil {
 		return err
@@ -207,7 +209,7 @@ func (i *Lib) saveRegistration(reg *registration.Resource) error {
 	return nil
 }
 
-func loadOrCreateKey(path string) (crypto.PrivateKey, error) {
+func loadOrCreateKey(path string) (crypto.Signer, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // path inside storage
 	if err == nil {
 		key, parseErr := certcrypto.ParsePEMPrivateKey(data)

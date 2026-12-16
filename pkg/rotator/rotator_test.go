@@ -160,7 +160,7 @@ func TestRotator_IssueFailureDeploysNothing(t *testing.T) {
 	require.ErrorContains(t, err, "failed to issue: rate limited")
 	assert.Empty(t, e.deployer.DeployCalls())
 	assert.Empty(t, e.store.SaveCalls())
-	assert.Equal(t, ActionNone, results[0].Action)
+	assert.Equal(t, ActionFailed, results[0].Action)
 }
 
 func TestRotator_FailedDeployStaysPendingAndIsRetried(t *testing.T) {

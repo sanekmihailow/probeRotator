@@ -20,6 +20,8 @@ type options struct {
 	Validate validateCmd `command:"validate" description:"validate the config and print what is configured"`
 	Check    checkCmd    `command:"check" description:"probe certificates, show days left and the renewal decision, change nothing"`
 	Run      runCmd      `command:"run" description:"run one renewal cycle: probe, issue when due, deploy"`
+	Daemon   daemonCmd   `command:"daemon" description:"run renewal cycles on an interval, serve /metrics and the agent api"`
+	Agent    agentCmd    `command:"agent" description:"on a target host: pull certificates from the daemon and install them"`
 
 	Dbg bool `long:"dbg" env:"DEBUG" description:"debug mode"`
 }
@@ -55,6 +57,8 @@ func main() {
 		"validate": &opts.Validate,
 		"check":    &opts.Check,
 		"run":      &opts.Run,
+		"daemon":   &opts.Daemon,
+		"agent":    &opts.Agent,
 	}
 	cmd, ok := commands[p.Active.Name]
 	if !ok {
