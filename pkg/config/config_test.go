@@ -48,7 +48,7 @@ func TestLoad_Errors(t *testing.T) {
 			`probe.source must be "blackbox" or "prometheus"`, "acme.email is required", `acme.key_type "dsa"`,
 			"name must match", "no domains", "no dns_provider", "renew_before_days must be positive", "no probe_targets",
 			`transport must be "ssh" or "agent", got "ftp"`, "agent transport needs agent_id and token_env",
-			`unsupported integration "apache"`,
+			`unsupported integration "iis"`,
 		}},
 	}
 	for _, tt := range tbl {

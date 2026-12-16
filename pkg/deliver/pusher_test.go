@@ -23,7 +23,7 @@ var testCert = config.Certificate{Name: "example", Domains: []string{"example.co
 
 func nginxTarget(host string) config.Target {
 	return config.Target{Transport: config.TransportSSH, Host: host, User: "deploy", Config: integration.Config{Type: "nginx",
-		Nginx: &integration.NginxOptions{CertPath: "/etc/nginx/ssl/a.crt", KeyPath: "/etc/nginx/ssl/a.key", Sudo: true}}}
+		Nginx: &integration.FileOptions{CertPath: "/etc/nginx/ssl/a.crt", KeyPath: "/etc/nginx/ssl/a.key", Sudo: true}}}
 }
 
 func TestPusher_Deploy(t *testing.T) {
@@ -41,7 +41,7 @@ func TestPusher_Deploy(t *testing.T) {
 		{name: "integration error is wrapped", target: nginxTarget("web1"), runErr: errors.New("nginx: [emerg]"),
 			wantErr: "nginx on web1:", wantConnect: true},
 		{name: "bad integration config", target: config.Target{Transport: config.TransportSSH, Host: "web1",
-			Config: integration.Config{Type: "apache"}}, wantErr: "unsupported integration"},
+			Config: integration.Config{Type: "iis"}}, wantErr: "unsupported integration"},
 		{name: "ok", target: nginxTarget("web1"), wantConnect: true},
 	}
 	for _, tt := range tbl {
@@ -102,7 +102,7 @@ func TestPusher_DeployPassesSSHParams(t *testing.T) {
 func TestPusher_DeployOverSSH(t *testing.T) {
 	srv := sshtest.Start(t)
 	target := config.Target{Transport: config.TransportSSH, Host: srv.Addr, User: srv.User, KeyFile: srv.KeyFile,
-		KnownHosts: srv.KnownHosts, Config: integration.Config{Type: "nginx", Nginx: &integration.NginxOptions{
+		KnownHosts: srv.KnownHosts, Config: integration.Config{Type: "nginx", Nginx: &integration.FileOptions{
 			CertPath: "/etc/nginx/ssl/example.crt", KeyPath: "/etc/nginx/ssl/example.key", Owner: "root:root", Sudo: true,
 			TestCmd: "test -s /etc/nginx/ssl/example.crt", ReloadCmd: "touch /tmp/reloaded"}}}
 	b := testBundle(t)

@@ -1,6 +1,9 @@
-// Package integration installs a certificate bundle into server software (nginx for now,
-// apache, caddy, traefik, tomcat, docker and kubernetes later) through an Executor, so the
-// same code runs over ssh (push) and locally (agent pull).
+// Package integration installs a certificate bundle into server software through an
+// Executor, so the same code runs over ssh (push) and locally (agent pull).
+//
+// File based integrations (nginx, apache, caddy, traefik, tomcat, docker) put pem files on
+// disk, check the config and reload the service; they differ in default commands only.
+// kubernetes updates a tls secret with kubectl.
 package integration
 
 import (
@@ -8,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/itvolga/proberotator/pkg/bundle"
 )
@@ -27,30 +32,78 @@ type Interface interface {
 	Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (changed bool, err error)
 }
 
-// Config selects an integration and carries its options.
-// It is embedded inline into deploy targets of the yaml config.
+// Config selects an integration and carries its options, the options block is named after
+// the integration. It is embedded inline into deploy targets of the yaml config.
 type Config struct {
-	Type  string        `yaml:"integration"`
-	Nginx *NginxOptions `yaml:"nginx"`
+	Type       string             `yaml:"integration"`
+	Nginx      *FileOptions       `yaml:"nginx"`
+	Apache     *FileOptions       `yaml:"apache"`
+	Caddy      *FileOptions       `yaml:"caddy"`
+	Traefik    *FileOptions       `yaml:"traefik"`
+	Tomcat     *FileOptions       `yaml:"tomcat"`
+	Docker     *DockerOptions     `yaml:"docker"`
+	Kubernetes *KubernetesOptions `yaml:"kubernetes"`
+}
+
+// Types returns the names of supported integrations.
+func Types() []string {
+	return []string{"apache", "caddy", "docker", "kubernetes", "nginx", "tomcat", "traefik"}
 }
 
 // New makes an integration from its config.
 func New(c Config) (Interface, error) {
-	switch c.Type {
-	case "nginx":
-		if c.Nginx == nil {
-			return nil, errors.New("integration nginx: missing nginx options")
-		}
-		return NewNginx(*c.Nginx)
-	case "":
+	if c.Type == "" {
 		return nil, errors.New("integration is not set")
-	default:
-		return nil, fmt.Errorf("unsupported integration %q", c.Type)
 	}
+	if !slices.Contains(Types(), c.Type) {
+		return nil, fmt.Errorf("unsupported integration %q, supported: %s", c.Type, strings.Join(Types(), ", "))
+	}
+	if err := c.checkBlocks(); err != nil {
+		return nil, err
+	}
+	switch c.Type {
+	case "docker":
+		return NewDocker(*c.Docker)
+	case "kubernetes":
+		return NewKubernetes(*c.Kubernetes)
+	}
+	return newFiles(c.Type, *c.fileOptions())
 }
 
 // Validate checks the config without keeping the result.
 func (c Config) Validate() error {
 	_, err := New(c)
 	return err
+}
+
+// checkBlocks requires the options block of the selected integration and no other block,
+// a block of another integration is most likely a typo in "integration".
+func (c Config) checkBlocks() error {
+	blocks := map[string]bool{
+		"nginx": c.Nginx != nil, "apache": c.Apache != nil, "caddy": c.Caddy != nil, "traefik": c.Traefik != nil,
+		"tomcat": c.Tomcat != nil, "docker": c.Docker != nil, "kubernetes": c.Kubernetes != nil,
+	}
+	if !blocks[c.Type] {
+		return fmt.Errorf("integration %s: missing %s options", c.Type, c.Type)
+	}
+	for name, set := range blocks {
+		if set && name != c.Type {
+			return fmt.Errorf("integration %s: unexpected %s options", c.Type, name)
+		}
+	}
+	return nil
+}
+
+func (c Config) fileOptions() *FileOptions {
+	switch c.Type {
+	case "apache":
+		return c.Apache
+	case "caddy":
+		return c.Caddy
+	case "traefik":
+		return c.Traefik
+	case "tomcat":
+		return c.Tomcat
+	}
+	return c.Nginx
 }

@@ -46,3 +46,42 @@ certificates:
       - transport: agent           # the agent on web2 pulls the certificate from the daemon
         agent_id: web2
         token_env: PROBEROTATOR_AGENT_WEB2_TOKEN
+
+# other integrations, the options block is named after the integration:
+#
+#      - host: web3.example.com
+#        user: deploy
+#        integration: apache         # test: apachectl configtest, reload: systemctl reload apache2
+#        apache:
+#          cert_path: /etc/ssl/example.com.crt
+#          key_path: /etc/ssl/private/example.com.key
+#          chain_path: /etc/ssl/example.com.chain.pem   # only for SSLCertificateChainFile (apache < 2.4.8)
+#          reload_cmd: systemctl reload httpd          # rhel
+#          sudo: true
+#
+#      - host: edge.example.com
+#        user: deploy
+#        integration: traefik        # file provider watches the files: no test, no reload
+#        traefik: {cert_path: /etc/traefik/certs/example.com.crt, key_path: /etc/traefik/certs/example.com.key, sudo: true}
+#
+#      - host: docker1.example.com
+#        user: deploy
+#        integration: docker         # files in a dir mounted into the container, then "docker restart web"
+#        docker:
+#          cert_path: /srv/web/certs/example.com.crt
+#          key_path: /srv/web/certs/example.com.key
+#          container: web
+#          # reload_cmd: docker exec web nginx -s reload
+#
+#      - host: k8s-admin.example.com   # any host with kubectl and access to the cluster
+#        user: deploy
+#        integration: kubernetes     # kubernetes.io/tls secret, applied server-side
+#        kubernetes:
+#          namespace: web
+#          secret: example-com-tls
+#          kubectl: kubectl --kubeconfig /etc/proberotator/kubeconfig
+#          restart: [deployment/web]
+#
+# caddy (reload: systemctl reload caddy) and tomcat (reload: systemctl restart tomcat, pem
+# files in SSLHostConfig/Certificate) look like nginx. test_cmd or reload_cmd "-" turns the
+# default command off.

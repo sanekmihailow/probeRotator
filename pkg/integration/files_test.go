@@ -16,7 +16,7 @@ import (
 	"github.com/itvolga/proberotator/pkg/integration/mocks"
 )
 
-func TestNginx_Deploy(t *testing.T) {
+func TestFiles_Deploy(t *testing.T) {
 	tbl := []struct {
 		name        string
 		existing    bool   // a previous certificate is installed before the deploy
@@ -40,8 +40,8 @@ func TestNginx_Deploy(t *testing.T) {
 			dir := t.TempDir()
 			certPath, keyPath := filepath.Join(dir, "ssl", "a.crt"), filepath.Join(dir, "ssl", "a.key")
 			reloadLog := filepath.Join(dir, "reload.log")
-			mk := func(testCmd string) *Nginx {
-				n, err := NewNginx(NginxOptions{CertPath: certPath, KeyPath: keyPath, TestCmd: testCmd,
+			mk := func(testCmd string) *Files {
+				n, err := NewNginx(FileOptions{CertPath: certPath, KeyPath: keyPath, TestCmd: testCmd,
 					ReloadCmd: "echo reloaded >> " + executor.Quote(reloadLog)})
 				require.NoError(t, err)
 				return n
@@ -85,9 +85,9 @@ func TestNginx_Deploy(t *testing.T) {
 	}
 }
 
-func TestNginx_DeployKeepsBackup(t *testing.T) {
+func TestFiles_DeployKeepsBackup(t *testing.T) {
 	dir := t.TempDir()
-	n, err := NewNginx(NginxOptions{CertPath: dir + "/a.crt", KeyPath: dir + "/a.key", TestCmd: "true", ReloadCmd: "true"})
+	n, err := NewNginx(FileOptions{CertPath: dir + "/a.crt", KeyPath: dir + "/a.key", TestCmd: "true", ReloadCmd: "true"})
 	require.NoError(t, err)
 	oldB, newB := testBundle(t), testBundle(t)
 
@@ -99,7 +99,7 @@ func TestNginx_DeployKeepsBackup(t *testing.T) {
 	assertFile(t, dir+"/a.key.bak", oldB.Key, 0o600)
 }
 
-func TestNginx_DeployWithSudoAndOwner(t *testing.T) {
+func TestFiles_DeployWithSudoAndOwner(t *testing.T) {
 	ex := &mocks.ExecutorMock{
 		RunFunc: func(_ context.Context, cmd string) (string, error) {
 			if strings.HasPrefix(cmd, "mktemp") {
@@ -112,7 +112,7 @@ func TestNginx_DeployWithSudoAndOwner(t *testing.T) {
 		},
 		WriteFileFunc: func(context.Context, string, []byte, os.FileMode) error { return nil },
 	}
-	n, err := NewNginx(NginxOptions{CertPath: "/etc/nginx/ssl/a.crt", KeyPath: "/etc/nginx/ssl/a.key",
+	n, err := NewNginx(FileOptions{CertPath: "/etc/nginx/ssl/a.crt", KeyPath: "/etc/nginx/ssl/a.key",
 		Owner: "root:www-data", Sudo: true})
 	require.NoError(t, err)
 
@@ -144,40 +144,106 @@ func TestNginx_DeployWithSudoAndOwner(t *testing.T) {
 	}
 }
 
-func TestNewNginx(t *testing.T) {
+func TestNewFiles_Defaults(t *testing.T) {
+	paths := FileOptions{CertPath: "/a.crt", KeyPath: "/a.key"}
 	tbl := []struct {
-		name    string
-		opts    NginxOptions
-		wantErr bool
+		kind       string
+		opts       FileOptions
+		wantTest   string
+		wantReload string
 	}{
-		{name: "relative cert path", opts: NginxOptions{CertPath: "a.crt", KeyPath: "/a.key"}, wantErr: true},
-		{name: "same paths", opts: NginxOptions{CertPath: "/a.pem", KeyPath: "/a.pem"}, wantErr: true},
-		{name: "valid", opts: NginxOptions{CertPath: "/a.crt", KeyPath: "/a.key"}},
+		{kind: "nginx", opts: paths, wantTest: "nginx -t", wantReload: "systemctl reload nginx"},
+		{kind: "apache", opts: paths, wantTest: "apachectl configtest", wantReload: "systemctl reload apache2"},
+		{kind: "caddy", opts: paths, wantReload: "systemctl reload caddy"},
+		{kind: "traefik", opts: paths},
+		{kind: "tomcat", opts: paths, wantReload: "systemctl restart tomcat"},
+		{kind: "nginx", opts: FileOptions{CertPath: "/a.crt", KeyPath: "/a.key", TestCmd: "-", ReloadCmd: "nginx -s reload"},
+			wantReload: "nginx -s reload"},
+		{kind: "apache", opts: FileOptions{CertPath: "/a.crt", KeyPath: "/a.key", ReloadCmd: "systemctl reload httpd"},
+			wantTest: "apachectl configtest", wantReload: "systemctl reload httpd"},
 	}
 	for _, tt := range tbl {
-		t.Run(tt.name, func(t *testing.T) {
-			n, err := NewNginx(tt.opts)
-			if tt.wantErr {
-				require.Error(t, err)
-				return
-			}
+		t.Run(tt.kind+" "+tt.wantReload, func(t *testing.T) {
+			f, err := newFiles(tt.kind, tt.opts)
 			require.NoError(t, err)
-			assert.Equal(t, "nginx -t", n.opts.TestCmd)
-			assert.Equal(t, "systemctl reload nginx", n.opts.ReloadCmd)
+			assert.Equal(t, tt.wantTest, f.opts.TestCmd)
+			assert.Equal(t, tt.wantReload, f.opts.ReloadCmd)
 		})
 	}
 }
 
+func TestNewFiles_Errors(t *testing.T) {
+	tbl := []struct {
+		name    string
+		opts    FileOptions
+		wantErr string
+	}{
+		{name: "relative cert path", opts: FileOptions{CertPath: "a.crt", KeyPath: "/a.key"}, wantErr: "must be absolute"},
+		{name: "relative chain path", opts: FileOptions{CertPath: "/a.crt", KeyPath: "/a.key", ChainPath: "c.pem"}, wantErr: "chain_path"},
+		{name: "same paths", opts: FileOptions{CertPath: "/a.pem", KeyPath: "/a.pem"}, wantErr: "must differ"},
+		{name: "chain is the cert", opts: FileOptions{CertPath: "/a.crt", KeyPath: "/a.key", ChainPath: "/a.crt"}, wantErr: "must differ"},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NewNginx(tt.opts)
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestFiles_DeployWithChainAndNoCommands(t *testing.T) {
+	dir := t.TempDir()
+	f, err := newFiles("traefik", FileOptions{CertPath: dir + "/a.crt", KeyPath: dir + "/a.key", ChainPath: dir + "/chain.pem"})
+	require.NoError(t, err)
+	cert, key, err := bundle.SelfSigned([]string{"example.com"}, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	issuer, _, err := bundle.SelfSigned([]string{"issuer"}, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	b, err := bundle.New("example", []string{"example.com"}, cert, key, issuer)
+	require.NoError(t, err)
+
+	changed, err := f.Deploy(t.Context(), executor.Local{}, b)
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assertFile(t, dir+"/a.crt", b.Cert, 0o644)
+	assertFile(t, dir+"/chain.pem", issuer, 0o644)
+}
+
+func TestNewDocker(t *testing.T) {
+	paths := FileOptions{CertPath: "/srv/certs/a.crt", KeyPath: "/srv/certs/a.key"}
+	d, err := NewDocker(DockerOptions{FileOptions: paths, Container: "web"})
+	require.NoError(t, err)
+	assert.Equal(t, "docker restart web", d.opts.ReloadCmd)
+	assert.Empty(t, d.opts.TestCmd)
+
+	paths.ReloadCmd = "docker exec web nginx -s reload"
+	d, err = NewDocker(DockerOptions{FileOptions: paths})
+	require.NoError(t, err)
+	assert.Equal(t, "docker exec web nginx -s reload", d.opts.ReloadCmd)
+
+	_, err = NewDocker(DockerOptions{FileOptions: FileOptions{CertPath: "/a.crt", KeyPath: "/a.key"}})
+	require.ErrorContains(t, err, "container or reload_cmd is required")
+}
+
 func TestNew(t *testing.T) {
+	paths := &FileOptions{CertPath: "/a.crt", KeyPath: "/a.key"}
 	tbl := []struct {
 		name    string
 		cfg     Config
 		wantErr string
 	}{
-		{name: "nginx", cfg: Config{Type: "nginx", Nginx: &NginxOptions{CertPath: "/a.crt", KeyPath: "/a.key"}}},
-		{name: "nginx without options", cfg: Config{Type: "nginx"}, wantErr: "missing nginx options"},
+		{name: "nginx", cfg: Config{Type: "nginx", Nginx: paths}},
+		{name: "apache", cfg: Config{Type: "apache", Apache: paths}},
+		{name: "caddy", cfg: Config{Type: "caddy", Caddy: paths}},
+		{name: "traefik", cfg: Config{Type: "traefik", Traefik: paths}},
+		{name: "tomcat", cfg: Config{Type: "tomcat", Tomcat: paths}},
+		{name: "docker", cfg: Config{Type: "docker", Docker: &DockerOptions{FileOptions: *paths, Container: "web"}}},
+		{name: "kubernetes", cfg: Config{Type: "kubernetes", Kubernetes: &KubernetesOptions{Secret: "web-tls"}}},
+		{name: "nginx without options", cfg: Config{Type: "nginx"}, wantErr: "integration nginx: missing nginx options"},
+		{name: "options of another integration", cfg: Config{Type: "nginx", Nginx: paths, Apache: paths},
+			wantErr: "integration nginx: unexpected apache options"},
 		{name: "not set", cfg: Config{}, wantErr: "not set"},
-		{name: "unsupported", cfg: Config{Type: "apache"}, wantErr: "unsupported"},
+		{name: "unsupported", cfg: Config{Type: "iis"}, wantErr: `unsupported integration "iis", supported: apache, caddy`},
 	}
 	for _, tt := range tbl {
 		t.Run(tt.name, func(t *testing.T) {

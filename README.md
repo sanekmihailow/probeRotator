@@ -8,8 +8,7 @@ Automatic TLS certificate renewal:
 2. when `≤ threshold` days are left, **lego** issues a new certificate over DNS-01;
 3. only after a successful issue, **proberotator** delivers the certificate to the servers and reloads the service.
 
-blackbox_exporter and lego (v5) are installed on the same VM as proberotator. Integrations: nginx (now); apache,
-caddy, traefik, tomcat, docker and kubernetes later.
+blackbox_exporter and lego (v5) are installed on the same VM as proberotator.
 
 ## Installation
 
@@ -63,9 +62,24 @@ Provider credentials are environment variables named as in lego: `lego dnshelp -
 
 - **ssh**: proberotator connects to the server (key auth, `known_hosts` is checked), stages the files in a temp dir,
   installs them next to the live ones as `*.new` with `sudo install`, backs up to `*.bak`, swaps, runs `nginx -t` and
-  rolls back on failure, otherwise `systemctl reload nginx`. Nothing happens when the server already has the certificate.
+  rolls back on failure, otherwise reloads the service. Nothing happens when the server already has the certificate.
 - **agent**: the agent on the server polls the daemon API with a bearer token and installs the certificate the same way,
   locally. Without TLS the daemon doesn't hand private keys to agents unless `PROBEROTATOR_ALLOW_PLAIN_HTTP` is set.
+
+## Integrations
+
+| `integration` | What it does by default |
+|---------------|-------------------------|
+| `nginx`   | pem files, `nginx -t`, `systemctl reload nginx` |
+| `apache`  | pem files (optional `chain_path`), `apachectl configtest`, `systemctl reload apache2` |
+| `caddy`   | pem files, `systemctl reload caddy` |
+| `traefik` | pem files, nothing else: the file provider watches them |
+| `tomcat`  | pem files for `SSLHostConfig`, `systemctl restart tomcat` |
+| `docker`  | pem files in a dir mounted into the container, `docker restart <container>` |
+| `kubernetes` | `kubernetes.io/tls` secret via `kubectl apply --server-side`, optional `rollout restart` |
+
+`test_cmd` and `reload_cmd` override the defaults, `-` turns a command off. Examples are in
+[deployments/config.example.yml](deployments/config.example.yml).
 
 ## Metrics
 

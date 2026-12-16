@@ -1,0 +1,245 @@
+package integration
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"strings"
+
+	log "github.com/go-pkgz/lgr"
+
+	"github.com/itvolga/proberotator/pkg/bundle"
+	"github.com/itvolga/proberotator/pkg/executor"
+)
+
+// FileOptions describes where a service reads pem files from and how to check and reload it.
+// Used by nginx, apache, caddy, traefik, tomcat and docker; they differ only in defaults.
+type FileOptions struct {
+	CertPath  string `yaml:"cert_path"`  // full chain pem: leaf, then intermediates
+	KeyPath   string `yaml:"key_path"`   // private key pem
+	ChainPath string `yaml:"chain_path"` // intermediates only, optional, e.g. SSLCertificateChainFile of apache < 2.4.8
+	Owner     string `yaml:"owner"`      // "user" or "user:group" for installed files, optional
+	Sudo      bool   `yaml:"sudo"`       // wrap privileged commands into "sudo -n"
+	TestCmd   string `yaml:"test_cmd"`   // config check before reload, the integration's default when empty, "-" skips it
+	ReloadCmd string `yaml:"reload_cmd"` // reload or restart, the integration's default when empty, "-" skips it
+}
+
+// DockerOptions installs files into a host dir mounted into a container and restarts it.
+type DockerOptions struct {
+	FileOptions `yaml:",inline"`
+	Container   string `yaml:"container"` // container to restart, unless reload_cmd is set
+}
+
+// fileDefaults are the default commands of a file based integration.
+type fileDefaults struct {
+	test, reload string
+}
+
+var filePresets = map[string]fileDefaults{
+	"nginx":   {test: "nginx -t", reload: "systemctl reload nginx"},
+	"apache":  {test: "apachectl configtest", reload: "systemctl reload apache2"},
+	"caddy":   {reload: "systemctl reload caddy"},
+	"traefik": {}, // the file provider watches the files, nothing to run
+	"tomcat":  {reload: "systemctl restart tomcat"},
+	"docker":  {},
+}
+
+// skipCmd in test_cmd or reload_cmd turns the default command off.
+const skipCmd = "-"
+
+// Files installs pem files for a service.
+type Files struct {
+	kind string
+	opts FileOptions
+}
+
+// newFiles validates options and fills the defaults of the integration kind.
+func newFiles(kind string, opts FileOptions) (*Files, error) {
+	def, ok := filePresets[kind]
+	if !ok {
+		return nil, fmt.Errorf("unknown file integration %q", kind)
+	}
+	if !path.IsAbs(opts.CertPath) || !path.IsAbs(opts.KeyPath) {
+		return nil, fmt.Errorf("%s: cert_path and key_path must be absolute paths", kind)
+	}
+	if opts.ChainPath != "" && !path.IsAbs(opts.ChainPath) {
+		return nil, fmt.Errorf("%s: chain_path must be an absolute path", kind)
+	}
+	if opts.CertPath == opts.KeyPath || (opts.ChainPath != "" && (opts.ChainPath == opts.CertPath || opts.ChainPath == opts.KeyPath)) {
+		return nil, fmt.Errorf("%s: cert_path, key_path and chain_path must differ", kind)
+	}
+	opts.TestCmd = withDefault(opts.TestCmd, def.test)
+	opts.ReloadCmd = withDefault(opts.ReloadCmd, def.reload)
+	return &Files{kind: kind, opts: opts}, nil
+}
+
+// NewNginx makes the nginx integration.
+func NewNginx(opts FileOptions) (*Files, error) { return newFiles("nginx", opts) }
+
+// NewDocker makes the docker integration: files go to a host dir mounted into the container,
+// the container is restarted unless reload_cmd says otherwise.
+func NewDocker(opts DockerOptions) (*Files, error) {
+	if opts.ReloadCmd == "" {
+		if opts.Container == "" {
+			return nil, errors.New("docker: container or reload_cmd is required")
+		}
+		opts.ReloadCmd = "docker restart " + executor.Quote(opts.Container)
+	}
+	return newFiles("docker", opts.FileOptions)
+}
+
+func withDefault(cmd, def string) string {
+	switch cmd {
+	case "":
+		return def
+	case skipCmd:
+		return ""
+	}
+	return cmd
+}
+
+// installFile is one file of the bundle on its way to the host.
+type installFile struct {
+	dst    string // live path used by the service
+	staged string // temp path written as the connecting user
+	data   []byte
+	mode   string
+}
+
+// Deploy installs the bundle with a backup, runs the config test, rolls back on failure and
+// reloads the service on success. It does nothing if the same certificate is already in place.
+func (f *Files) Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (bool, error) {
+	if f.isCurrent(ctx, ex, b.Fingerprint) {
+		log.Printf("[DEBUG] %s: %s already has fingerprint %s", f.kind, f.opts.CertPath, short(b.Fingerprint))
+		return false, nil
+	}
+
+	tmp, err := ex.Run(ctx, "mktemp -d /tmp/proberotator.XXXXXX")
+	if err != nil {
+		return false, fmt.Errorf("failed to create staging dir: %w", err)
+	}
+	tmp = strings.TrimSpace(tmp)
+	defer func() {
+		if _, rmErr := ex.Run(context.WithoutCancel(ctx), "rm -rf "+executor.Quote(tmp)); rmErr != nil {
+			log.Printf("[WARN] %s: failed to remove staging dir %s: %v", f.kind, tmp, rmErr)
+		}
+	}()
+
+	files := []installFile{
+		{dst: f.opts.CertPath, staged: tmp + "/cert.pem", data: b.Cert, mode: "0644"},
+		{dst: f.opts.KeyPath, staged: tmp + "/key.pem", data: b.Key, mode: "0600"},
+	}
+	if f.opts.ChainPath != "" {
+		files = append(files, installFile{dst: f.opts.ChainPath, staged: tmp + "/chain.pem", data: b.Issuer, mode: "0644"})
+	}
+	if err := f.stage(ctx, ex, files); err != nil {
+		return false, err
+	}
+	hadBackup, err := f.swap(ctx, ex, files)
+	if err != nil {
+		return false, err
+	}
+	if f.opts.TestCmd != "" {
+		if _, err := f.run(ctx, ex, f.opts.TestCmd); err != nil {
+			f.rollback(ctx, ex, hadBackup)
+			return false, fmt.Errorf("%s config test failed, rolled back: %w", f.kind, err)
+		}
+	}
+	if f.opts.ReloadCmd != "" {
+		if _, err := f.run(ctx, ex, f.opts.ReloadCmd); err != nil {
+			return false, fmt.Errorf("failed to reload %s: %w", f.kind, err)
+		}
+	}
+	log.Printf("[INFO] %s: installed %s (fingerprint %s, valid until %s)",
+		f.kind, f.opts.CertPath, short(b.Fingerprint), b.NotAfter.Format("2006-01-02"))
+	return true, nil
+}
+
+// isCurrent reports whether cert_path already holds the certificate with this fingerprint.
+func (f *Files) isCurrent(ctx context.Context, ex Executor, fingerprint string) bool {
+	current, err := f.run(ctx, ex, "cat "+executor.Quote(f.opts.CertPath))
+	if err != nil {
+		return false
+	}
+	fp, err := bundle.Fingerprint([]byte(current))
+	return err == nil && fp == fingerprint
+}
+
+// stage writes files to the staging dir and installs them next to the live ones as *.new,
+// with the final owner and mode.
+func (f *Files) stage(ctx context.Context, ex Executor, files []installFile) error {
+	for _, file := range files {
+		if err := ex.WriteFile(ctx, file.staged, file.data, 0o600); err != nil {
+			return fmt.Errorf("failed to stage %s: %w", file.dst, err)
+		}
+		cmd := "install -D -m " + file.mode + f.ownerArgs() + " " + executor.Quote(file.staged) + " " + executor.Quote(file.dst+".new")
+		if _, err := f.run(ctx, ex, cmd); err != nil {
+			return fmt.Errorf("failed to install %s: %w", file.dst, err)
+		}
+	}
+	return nil
+}
+
+// swap backs up live files to *.bak and moves *.new into place. It returns which files had
+// a backup, so rollback knows whether to restore or to remove.
+func (f *Files) swap(ctx context.Context, ex Executor, files []installFile) (map[string]bool, error) {
+	hadBackup := map[string]bool{}
+	for _, file := range files {
+		q := executor.Quote(file.dst)
+		out, err := f.run(ctx, ex, "if [ -f "+q+" ]; then cp -p "+q+" "+q+".bak && echo backup; fi")
+		if err != nil {
+			return nil, fmt.Errorf("failed to back up %s: %w", file.dst, err)
+		}
+		hadBackup[file.dst] = strings.Contains(out, "backup")
+	}
+	for _, file := range files {
+		if _, err := f.run(ctx, ex, "mv -f "+executor.Quote(file.dst+".new")+" "+executor.Quote(file.dst)); err != nil {
+			f.rollback(ctx, ex, hadBackup)
+			return nil, fmt.Errorf("failed to move %s into place: %w", file.dst, err)
+		}
+	}
+	return hadBackup, nil
+}
+
+// rollback restores backed up files and removes files that did not exist before.
+func (f *Files) rollback(ctx context.Context, ex Executor, hadBackup map[string]bool) {
+	ctx = context.WithoutCancel(ctx)
+	for dst, had := range hadBackup {
+		q := executor.Quote(dst)
+		cmd := "rm -f " + q
+		if had {
+			cmd = "mv -f " + q + ".bak " + q
+		}
+		if _, err := f.run(ctx, ex, cmd); err != nil {
+			log.Printf("[ERROR] %s: failed to roll back %s: %v", f.kind, dst, err)
+		}
+	}
+}
+
+// run executes cmd, through "sudo -n sh -c" when sudo is enabled.
+func (f *Files) run(ctx context.Context, ex Executor, cmd string) (string, error) {
+	if f.opts.Sudo {
+		cmd = "sudo -n sh -c " + executor.Quote(cmd)
+	}
+	return ex.Run(ctx, cmd)
+}
+
+func (f *Files) ownerArgs() string {
+	if f.opts.Owner == "" {
+		return ""
+	}
+	user, group, _ := strings.Cut(f.opts.Owner, ":")
+	args := " -o " + executor.Quote(user)
+	if group != "" {
+		args += " -g " + executor.Quote(group)
+	}
+	return args
+}
+
+func short(fp string) string {
+	if len(fp) > 12 {
+		return fp[:12]
+	}
+	return fp
+}

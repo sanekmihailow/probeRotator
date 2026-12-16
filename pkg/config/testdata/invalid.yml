@@ -7,4 +7,4 @@ certificates:
     targets:
       - {transport: ftp}
       - {transport: agent}
-      - {host: web1, user: u, integration: apache}
+      - {host: web1, user: u, integration: iis}

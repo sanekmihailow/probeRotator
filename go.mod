@@ -9,6 +9,7 @@ require (
 	github.com/go-pkgz/rest v1.26.1
 	github.com/go-pkgz/routegroup v1.6.3
 	github.com/jessevdk/go-flags v1.6.1
+	github.com/moby/moby/api v1.56.1
 	github.com/pkg/sftp v1.13.13
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go v0.45.0
@@ -47,7 +48,6 @@ require (
 	github.com/miekg/dns v1.1.74 // indirect
 	github.com/moby/docker-image-spec v1.3.1 // indirect
 	github.com/moby/go-archive v0.3.3 // indirect
-	github.com/moby/moby/api v1.56.1 // indirect
 	github.com/moby/moby/client v0.6.2 // indirect
 	github.com/moby/patternmatcher v0.6.1 // indirect
 	github.com/moby/sys/sequential v0.7.0 // indirect

@@ -44,7 +44,7 @@ func TestAgent_Sync(t *testing.T) {
 	dir := t.TempDir()
 	reloadLog := filepath.Join(dir, "reload.log")
 	nginx := func(name string) config.AgentCertificate {
-		return config.AgentCertificate{Name: name, Config: integration.Config{Type: "nginx", Nginx: &integration.NginxOptions{
+		return config.AgentCertificate{Name: name, Config: integration.Config{Type: "nginx", Nginx: &integration.FileOptions{
 			CertPath: filepath.Join(dir, name+".crt"), KeyPath: filepath.Join(dir, name+".key"), TestCmd: "true",
 			ReloadCmd: "echo reloaded >> " + executor.Quote(reloadLog)}}}
 	}
@@ -112,7 +112,7 @@ func TestAgent_RejectsBadAnswer(t *testing.T) {
 
 	a := Agent{Server: ts.URL, Token: "token-of-web2-agent", Executor: &mocks.RemoteExecutorMock{},
 		Certificates: []config.AgentCertificate{{Name: "example", Config: integration.Config{Type: "nginx",
-			Nginx: &integration.NginxOptions{CertPath: "/a.crt", KeyPath: "/a.key"}}}}}
+			Nginx: &integration.FileOptions{CertPath: "/a.crt", KeyPath: "/a.key"}}}}}
 	require.ErrorContains(t, a.Sync(t.Context()), "doesn't match etag")
 }
 

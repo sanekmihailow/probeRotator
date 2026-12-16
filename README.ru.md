@@ -8,8 +8,7 @@
 2. когда осталось `≤ порога` дней, **lego** выпускает новый сертификат через DNS-01;
 3. только после успешного выпуска **proberotator** доставляет сертификат на серверы и перезагружает службу.
 
-blackbox_exporter и lego (v5) ставятся на ту же ВМ, что и proberotator. Интеграции: nginx (сейчас), позже apache,
-caddy, traefik, tomcat, docker, kubernetes.
+blackbox_exporter и lego (v5) ставятся на ту же ВМ, что и proberotator.
 
 ## Установка
 
@@ -63,10 +62,25 @@ proberotator доставляет сохранённый сертификат и
 
 - **ssh**: proberotator подключается к серверу (ключ, обязательная проверка `known_hosts`), кладёт файлы во временную
   папку, через `sudo install` ставит их рядом с рабочими как `*.new`, делает бэкап в `*.bak`, подменяет, запускает
-  `nginx -t` и при ошибке откатывает, иначе `systemctl reload nginx`. Если на сервере уже этот сертификат, ничего не
-  делает.
+  проверку конфига и при ошибке откатывает, иначе перезагружает службу. Если на сервере уже этот сертификат, ничего
+  не делает.
 - **agent**: агент на сервере опрашивает API daemon с Bearer-токеном и ставит сертификат так же, локально. Без TLS
   daemon не отдаёт ключи агентам, если не включить `PROBEROTATOR_ALLOW_PLAIN_HTTP`.
+
+## Интеграции
+
+| `integration` | Что делает по умолчанию |
+|---------------|-------------------------|
+| `nginx`   | PEM-файлы, `nginx -t`, `systemctl reload nginx` |
+| `apache`  | PEM-файлы (по желанию `chain_path`), `apachectl configtest`, `systemctl reload apache2` |
+| `caddy`   | PEM-файлы, `systemctl reload caddy` |
+| `traefik` | PEM-файлы и всё: file provider сам следит за ними |
+| `tomcat`  | PEM-файлы для `SSLHostConfig`, `systemctl restart tomcat` |
+| `docker`  | PEM-файлы в папке, примонтированной в контейнер, `docker restart <container>` |
+| `kubernetes` | Secret `kubernetes.io/tls` через `kubectl apply --server-side`, по желанию `rollout restart` |
+
+`test_cmd` и `reload_cmd` заменяют команды по умолчанию, `-` отключает команду. Примеры в
+[deployments/config.example.yml](deployments/config.example.yml).
 
 ## Метрики
 

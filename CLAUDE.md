@@ -16,7 +16,7 @@ Issuers (`--issuer` / `PROBEROTATOR_ISSUER`):
   account in `<storage>/accounts`
 
 Delivery is push over ssh/sftp, or pull by an agent running on the target host. The same integration code serves both.
-Integrations: nginx first; apache, caddy, traefik, tomcat, docker and kubernetes later.
+Integrations: nginx, apache, caddy, traefik, tomcat, docker (pem files + test + reload presets), kubernetes (tls secret).
 
 Task and plan: `.md/TASK_0.md`, `.md/PLAN_0.md` (not committed).
 
@@ -27,7 +27,8 @@ cmd/proberotator/      cli (go-flags), one file per command; main.go maps the ac
 pkg/config/            yaml config, strict decoding (unknown keys fail), defaults, validation; agent.go for agent.yml
 pkg/bundle/            Bundle (cert, key, not_after, fingerprint), Leaf, DaysLeft, SameDomains, SelfSigned for tests
 pkg/executor/          Interface; Local (agent) and Remote (ssh + sftp, known_hosts required unless explicitly disabled)
-pkg/integration/       Interface{Deploy}; Executor consumer interface + mocks/; nginx.go
+pkg/integration/       Interface{Deploy}; Executor consumer interface + mocks/; files.go: one file installer, presets per
+                       service (filePresets); kubernetes.go: secret via kubectl, server-side apply
 pkg/probe/             Blackbox (/probe, text format) and Prometheus (/api/v1/query); retries via repeater, ErrNoExpiry is final
 pkg/store/             <dir>/certs/<name>/{fullchain,chain,key}.pem + meta.json (written last, holds fingerprint and pending targets), flock
 pkg/acme/              CLI (runs `lego run ...`, reads <path>/certificates/<name>.{crt,key,issuer.crt}, checks version and
@@ -46,7 +47,7 @@ Commands: `validate` (config summary, dns provider credentials), `check` (probe,
 changes nothing), `run` (one renewal cycle: `--dry-run`, `--force`, `--cert name`; storage via `--storage`/`PROBEROTATOR_STORAGE`),
 `daemon` (cycles every `--interval`, holds the storage lock, serves the api), `agent` (pull on a target host, `--once`).
 
-Planned, see `.md/PLAN_0.md`: integrations beyond nginx (apache, caddy, traefik, tomcat, docker, kubernetes), Dockerfile, ci.
+Planned, see `.md/PLAN_0.md`: Dockerfile, ci, tomcat pkcs12 keystores if needed.
 
 ### Key rules of the domain
 
@@ -62,7 +63,7 @@ Planned, see `.md/PLAN_0.md`: integrations beyond nginx (apache, caddy, traefik,
 - dns provider credentials are checked at start (`validate`, `run`, `daemon`), not at renewal time
 - the daemon refuses to serve private keys to agents over plain http unless `--allow-plain-http`; agent tokens come
   from env vars named in `token_env`, compared in constant time; an unknown certificate answers 401 like a bad token
-- nginx deploy is idempotent by leaf fingerprint: stage in a temp dir as the ssh user, `install` to `*.new` with final
+- file integrations deploy idempotently by leaf fingerprint: stage in a temp dir as the ssh user, `install` to `*.new` with final
   owner/mode (key 0600), back up to `*.bak`, swap, `nginx -t`, roll back on failure, reload on success
 - lego-lib registers dns providers explicitly in `pkg/acme/providers.go` (cloudflare, selectel, selectelv2, exec): lego's
   registry of all providers pulls ~230 modules; lego-cli has them all. credentials always come from lego's env vars
@@ -73,6 +74,8 @@ Planned, see `.md/PLAN_0.md`: integrations beyond nginx (apache, caddy, traefik,
   (providers accept alternative credential sets and aliases)
 - container tests (pebble, ssh) are skipped with `go test -short`; lego-cli tests need the lego binary from
   `PROBEROTATOR_TEST_LEGO` or PATH and are skipped without it
+- kubernetes secrets are applied with `--server-side`: client-side apply copies the private key into the
+  last-applied-configuration annotation
 - yaml holds structured data only (probe, acme, dns, certificates); scalar runtime settings are flags with env vars
 
 ## Build, lint and test
