@@ -1,0 +1,12 @@
+probe:
+  source: prometheus
+  prometheus:
+    url: http://prometheus:9090
+    query: 'min(probe_ssl_earliest_cert_expiry{job="blackbox"})'
+acme: {email: admin@example.com}
+dns: {default_provider: selectel}
+certificates:
+  - name: example
+    domains: [example.com]
+    probe_targets: ["https://example.com"]
+    targets: [{host: web1, user: deploy, integration: nginx, nginx: {cert_path: /a.crt, key_path: /a.key}}]

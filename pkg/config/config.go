@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -68,8 +69,9 @@ type ACME struct {
 // DNS configures the dns-01 challenge. Provider credentials come from env vars,
 // exactly as documented for lego, e.g. SELECTEL_API_TOKEN or CF_DNS_API_TOKEN.
 type DNS struct {
-	DefaultProvider string   `yaml:"default_provider"`
-	Resolvers       []string `yaml:"resolvers"` // recursive nameservers for propagation checks, optional
+	DefaultProvider         string   `yaml:"default_provider"`
+	Resolvers               []string `yaml:"resolvers"`                 // recursive nameservers for propagation checks, optional
+	DisablePropagationCheck bool     `yaml:"disable_propagation_check"` // don't wait for the txt record to show up
 }
 
 // Certificate is one certificate to watch, renew and deploy.
@@ -192,6 +194,11 @@ func (c *Config) validateProbe() error {
 	case SourceBlackbox:
 		return checkURL("probe.blackbox.url", c.Probe.Blackbox.URL)
 	case SourcePrometheus:
+		q := c.Probe.Prometheus.Query
+		if q != "" && !strings.Contains(q, "%s") {
+			return errors.Join(checkURL("probe.prometheus.url", c.Probe.Prometheus.URL),
+				errors.New("probe.prometheus.query must contain %s, it is replaced by the probe target"))
+		}
 		return checkURL("probe.prometheus.url", c.Probe.Prometheus.URL)
 	default:
 		return fmt.Errorf("probe.source must be %q or %q, got %q", SourceBlackbox, SourcePrometheus, c.Probe.Source)

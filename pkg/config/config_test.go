@@ -42,6 +42,8 @@ func TestLoad_Errors(t *testing.T) {
 	}{
 		{name: "missing file", file: "testdata/nope.yml", wantErrs: []string{"failed to read config"}},
 		{name: "unknown key", file: "testdata/unknown_key.yml", wantErrs: []string{"renew_befor_days"}},
+		{name: "prometheus query without target", file: "testdata/prom_query_no_target.yml",
+			wantErrs: []string{"probe.prometheus.query must contain %s"}},
 		{name: "invalid", file: "testdata/invalid.yml", wantErrs: []string{
 			`probe.source must be "blackbox" or "prometheus"`, "acme.email is required", `acme.key_type "dsa"`,
 			"name must match", "no domains", "no dns_provider", "renew_before_days must be positive", "no probe_targets",

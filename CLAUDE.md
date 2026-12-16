@@ -22,12 +22,14 @@ pkg/bundle/            Bundle (cert, key, not_after, fingerprint), Leaf, DaysLef
 pkg/executor/          Interface; Local (agent) and Remote (ssh + sftp, known_hosts required unless explicitly disabled)
 pkg/integration/       Interface{Deploy}; Executor consumer interface + mocks/; nginx.go
 pkg/probe/             Blackbox (/probe, text format) and Prometheus (/api/v1/query); retries via repeater, ErrNoExpiry is final
+pkg/store/             <dir>/certs/<name>/{fullchain,chain,key}.pem + meta.json (written last, holds fingerprint and pending targets), flock
+pkg/acme/              Issuer over lego: account per ca host and email in <AccountDir>, dns-01 via an explicit provider list
 deployments/           examples: blackbox.yml with the tls_expiry module
 ```
 
 Commands: `validate` (config summary), `check` (probe all certificates, print days left and the decision, changes nothing).
 
-Planned, see `.md/PLAN_0.md`: `pkg/acme` (lego), `pkg/store` (issued certs + pending deploys, flock),
+Planned, see `.md/PLAN_0.md`:
 `pkg/rotator` (one cycle blackbox → lego → deploy), `pkg/deliver` (ssh push, agent api server, agent), `pkg/metrics`.
 
 ### Key rules of the domain
@@ -40,6 +42,9 @@ Planned, see `.md/PLAN_0.md`: `pkg/acme` (lego), `pkg/store` (issued certs + pen
   without reissuing (let's encrypt rate limits)
 - nginx deploy is idempotent by leaf fingerprint: stage in a temp dir as the ssh user, `install` to `*.new` with final
   owner/mode (key 0600), back up to `*.bak`, swap, `nginx -t`, roll back on failure, reload on success
+- dns providers are registered explicitly in `pkg/acme/providers.go` (cloudflare, selectel, selectelv2, exec): lego's
+  registry of all providers pulls ~230 modules; add a provider with one line there, credentials come from lego's env vars
+- container tests (pebble, ssh) are skipped with `go test -short`
 - yaml holds structured data only (probe, acme, dns, certificates); scalar runtime settings are flags with env vars
 
 ## Build, lint and test
