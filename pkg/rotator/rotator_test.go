@@ -1,0 +1,303 @@
+package rotator
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/itvolga/proberotator/pkg/acme"
+	"github.com/itvolga/proberotator/pkg/bundle"
+	"github.com/itvolga/proberotator/pkg/config"
+	"github.com/itvolga/proberotator/pkg/rotator/mocks"
+	"github.com/itvolga/proberotator/pkg/store"
+)
+
+var now = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+
+func testCert(renewBefore *int) config.Certificate {
+	return config.Certificate{
+		Name: "example", Domains: []string{"example.com"}, DNSProvider: "selectel", RenewBeforeDays: renewBefore,
+		ProbeTargets: []string{"example.com:443", "www.example.com:443"},
+		Targets:      []config.Target{{Host: "web1"}, {Host: "web2"}},
+	}
+}
+
+func testBundle(t *testing.T, notAfter time.Time) bundle.Bundle {
+	t.Helper()
+	cert, key, err := bundle.SelfSigned([]string{"example.com"}, notAfter)
+	require.NoError(t, err)
+	b, err := bundle.New("example", []string{"example.com"}, cert, key, nil)
+	require.NoError(t, err)
+	return b
+}
+
+// env wires mocks with an in-memory store of a single certificate.
+type env struct {
+	prober   *mocks.ProberMock
+	issuer   *mocks.IssuerMock
+	deployer *mocks.DeployerMock
+	store    *mocks.StoreMock
+
+	stored  *bundle.Bundle
+	meta    store.Meta
+	pending [][]string // every SetPending call
+}
+
+func newEnv(t *testing.T, probeDays map[string]int, issueErr error, failDeploy map[string]bool) *env {
+	t.Helper()
+	e := &env{}
+	e.prober = &mocks.ProberMock{NotAfterFunc: func(_ context.Context, target string) (time.Time, error) {
+		days, ok := probeDays[target]
+		if !ok {
+			return time.Time{}, errors.New("probe down")
+		}
+		return now.AddDate(0, 0, days), nil
+	}}
+	e.issuer = &mocks.IssuerMock{IssueFunc: func(_ context.Context, req acme.Request) (bundle.Bundle, error) {
+		if issueErr != nil {
+			return bundle.Bundle{}, issueErr
+		}
+		return testBundle(t, now.AddDate(0, 0, 90)), nil
+	}}
+	e.deployer = &mocks.DeployerMock{DeployFunc: func(_ context.Context, _ config.Certificate, target config.Target, _ bundle.Bundle) error {
+		if failDeploy[target.ID()] {
+			return errors.New("ssh refused")
+		}
+		return nil
+	}}
+	e.store = &mocks.StoreMock{
+		LoadFunc: func(string) (bundle.Bundle, store.Meta, error) {
+			if e.stored == nil {
+				return bundle.Bundle{}, store.Meta{}, store.ErrNotFound
+			}
+			return *e.stored, e.meta, nil
+		},
+		SaveFunc: func(b bundle.Bundle, issuedAt time.Time, pending []string) error {
+			e.stored = &b
+			e.meta = store.Meta{Domains: b.Domains, NotAfter: b.NotAfter, Fingerprint: b.Fingerprint, IssuedAt: issuedAt, Pending: pending}
+			return nil
+		},
+		SetPendingFunc: func(_ string, pending []string) error {
+			e.meta.Pending = pending
+			e.pending = append(e.pending, pending)
+			return nil
+		},
+	}
+	return e
+}
+
+func (e *env) rotator(cert config.Certificate) *Rotator {
+	return &Rotator{Certificates: []config.Certificate{cert}, RenewBeforeDays: 30,
+		Prober: e.prober, Issuer: e.issuer, Deployer: e.deployer, Store: e.store, Now: func() time.Time { return now }}
+}
+
+func (e *env) deployedTo() []string {
+	calls := e.deployer.DeployCalls()
+	ids := make([]string, 0, len(calls))
+	for _, c := range calls {
+		ids = append(ids, c.Target.ID())
+	}
+	return ids
+}
+
+func TestRotator_Trigger(t *testing.T) {
+	own := 14
+	tbl := []struct {
+		name        string
+		renewBefore *int
+		probeDays   map[string]int
+		wantAction  string
+		wantDays    int
+		wantIssue   bool
+		wantErr     string
+	}{
+		{name: "above global threshold", probeDays: map[string]int{"example.com:443": 31, "www.example.com:443": 60},
+			wantAction: ActionNone, wantDays: 31},
+		{name: "equal to global threshold issues", probeDays: map[string]int{"example.com:443": 30, "www.example.com:443": 60},
+			wantAction: ActionIssued, wantDays: 30, wantIssue: true},
+		{name: "earliest target counts", probeDays: map[string]int{"example.com:443": 80, "www.example.com:443": 5},
+			wantAction: ActionIssued, wantDays: 5, wantIssue: true},
+		{name: "own threshold wins over global", renewBefore: &own, probeDays: map[string]int{"example.com:443": 20, "www.example.com:443": 20},
+			wantAction: ActionNone, wantDays: 20},
+		{name: "own threshold reached", renewBefore: &own, probeDays: map[string]int{"example.com:443": 14, "www.example.com:443": 20},
+			wantAction: ActionIssued, wantDays: 14, wantIssue: true},
+		{name: "expired issues", probeDays: map[string]int{"example.com:443": -3, "www.example.com:443": -3},
+			wantAction: ActionIssued, wantDays: -3, wantIssue: true},
+		{name: "probe failure never issues", probeDays: map[string]int{"example.com:443": 1},
+			wantAction: ActionNone, wantErr: "not renewing blindly"},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, tt.probeDays, nil, nil)
+			results, err := e.rotator(testCert(tt.renewBefore)).Run(t.Context())
+			require.Len(t, results, 1)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantDays, results[0].DaysLeft)
+			}
+			assert.Equal(t, tt.wantAction, results[0].Action)
+			assert.Equal(t, tt.wantIssue, len(e.issuer.IssueCalls()) == 1)
+			if !tt.wantIssue {
+				assert.Empty(t, e.deployer.DeployCalls())
+				return
+			}
+			assert.Equal(t, acme.Request{Name: "example", Domains: []string{"example.com"}, Provider: "selectel"}, e.issuer.IssueCalls()[0].Req)
+			assert.Equal(t, []string{"web1", "web2"}, e.deployedTo())
+			assert.Empty(t, e.meta.Pending)
+		})
+	}
+}
+
+func TestRotator_IssueFailureDeploysNothing(t *testing.T) {
+	e := newEnv(t, map[string]int{"example.com:443": 3, "www.example.com:443": 3}, errors.New("rate limited"), nil)
+	results, err := e.rotator(testCert(nil)).Run(t.Context())
+	require.ErrorContains(t, err, "failed to issue: rate limited")
+	assert.Empty(t, e.deployer.DeployCalls())
+	assert.Empty(t, e.store.SaveCalls())
+	assert.Equal(t, ActionNone, results[0].Action)
+}
+
+func TestRotator_FailedDeployStaysPendingAndIsRetried(t *testing.T) {
+	probe := map[string]int{"example.com:443": 3, "www.example.com:443": 3}
+	e := newEnv(t, probe, nil, map[string]bool{"web2": true})
+	r := e.rotator(testCert(nil))
+
+	results, err := r.Run(t.Context())
+	require.ErrorContains(t, err, "deploy to web2: ssh refused")
+	assert.Equal(t, ActionIssued, results[0].Action)
+	assert.Equal(t, []string{"web1"}, results[0].Deployed)
+	assert.Equal(t, []string{"web2"}, results[0].Failed)
+	assert.Equal(t, []string{"web1", "web2"}, e.store.SaveCalls()[0].Pending, "saved as pending for all targets before deploy")
+	assert.Equal(t, []string{"web2"}, e.meta.Pending)
+
+	// next cycle: web2 is back, web1 now serves the new cert and the probe sees it
+	e.deployer.DeployFunc = func(context.Context, config.Certificate, config.Target, bundle.Bundle) error { return nil }
+	probe["example.com:443"], probe["www.example.com:443"] = 90, 90
+	before := len(e.deployer.DeployCalls())
+
+	results, err = r.Run(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, e.issuer.IssueCalls(), 1, "pending deploy never reissues")
+	assert.Equal(t, []string{"web2"}, e.deployedTo()[before:])
+	assert.Equal(t, ActionNone, results[0].Action)
+	assert.Empty(t, e.meta.Pending)
+}
+
+func TestRotator_StoredCertNewerThanServed(t *testing.T) {
+	tbl := []struct {
+		name       string
+		storedDays int // stored certificate expires in
+		wantAction string
+	}{
+		{name: "fresh stored cert is redeployed", storedDays: 80, wantAction: ActionRedeployed},
+		{name: "short-lived stored cert newer than served is redeployed", storedDays: 6, wantAction: ActionRedeployed},
+		{name: "stored cert is the served one, issue", storedDays: 3, wantAction: ActionIssued},
+		{name: "stored cert older than served, issue", storedDays: 1, wantAction: ActionIssued},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, map[string]int{"example.com:443": 3, "www.example.com:443": 3}, nil, nil)
+			stored := testBundle(t, now.AddDate(0, 0, tt.storedDays))
+			e.stored, e.meta = &stored, store.Meta{Domains: stored.Domains, NotAfter: stored.NotAfter}
+
+			results, err := e.rotator(testCert(nil)).Run(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantAction, results[0].Action)
+			assert.Equal(t, []string{"web1", "web2"}, e.deployedTo())
+			if tt.wantAction == ActionRedeployed {
+				assert.Empty(t, e.issuer.IssueCalls())
+				assert.Equal(t, stored.Fingerprint, e.deployer.DeployCalls()[0].B.Fingerprint)
+				return
+			}
+			assert.Len(t, e.issuer.IssueCalls(), 1)
+		})
+	}
+}
+
+func TestRotator_StoredCertForOtherDomainsIsIgnored(t *testing.T) {
+	e := newEnv(t, map[string]int{"example.com:443": 3, "www.example.com:443": 3}, nil, nil)
+	old := testBundle(t, now.AddDate(0, 0, 80))
+	e.stored, e.meta = &old, store.Meta{Domains: []string{"old.example.com"}, NotAfter: old.NotAfter, Pending: []string{"web1"}}
+
+	results, err := e.rotator(testCert(nil)).Run(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, ActionIssued, results[0].Action, "domains changed, the stored cert doesn't count")
+	assert.Len(t, e.issuer.IssueCalls(), 1)
+	assert.Equal(t, []string{"web1", "web2"}, e.deployedTo(), "old pending deploy is not done")
+}
+
+func TestRotator_DryRunChangesNothing(t *testing.T) {
+	e := newEnv(t, map[string]int{"example.com:443": 3, "www.example.com:443": 3}, nil, nil)
+	r := e.rotator(testCert(nil))
+	r.DryRun = true
+
+	results, err := r.Run(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, ActionDryRun, results[0].Action)
+	assert.Empty(t, e.issuer.IssueCalls())
+	assert.Empty(t, e.deployer.DeployCalls())
+	assert.Empty(t, e.store.SaveCalls())
+	assert.Empty(t, e.store.SetPendingCalls())
+}
+
+func TestRotator_Force(t *testing.T) {
+	e := newEnv(t, map[string]int{"example.com:443": 80, "www.example.com:443": 80}, nil, nil)
+	r := e.rotator(testCert(nil))
+	r.Force = true
+
+	results, err := r.Run(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, ActionIssued, results[0].Action)
+	assert.Len(t, e.issuer.IssueCalls(), 1)
+}
+
+func TestRotator_Verify(t *testing.T) {
+	tbl := []struct {
+		name         string
+		probeAfter   int
+		wantErr      string
+		wantProbeCnt int
+	}{
+		{name: "probe sees new cert", probeAfter: 90, wantProbeCnt: 4},
+		{name: "probe still sees old cert", probeAfter: 3, wantErr: "probe still shows 3 days left", wantProbeCnt: 4},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			probe := map[string]int{"example.com:443": 3, "www.example.com:443": 3}
+			e := newEnv(t, probe, nil, nil)
+			e.deployer.DeployFunc = func(context.Context, config.Certificate, config.Target, bundle.Bundle) error {
+				probe["example.com:443"], probe["www.example.com:443"] = tt.probeAfter, tt.probeAfter
+				return nil
+			}
+			cert := testCert(nil)
+			cert.Verify = true
+
+			_, err := e.rotator(cert).Run(t.Context())
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Len(t, e.prober.NotAfterCalls(), tt.wantProbeCnt)
+		})
+	}
+}
+
+func TestRotator_OneFailureDoesNotStopOthers(t *testing.T) {
+	e := newEnv(t, map[string]int{"example.com:443": 3, "www.example.com:443": 3}, nil, nil)
+	broken := testCert(nil)
+	broken.Name, broken.ProbeTargets = "broken", []string{"down:443"}
+	r := e.rotator(broken)
+	r.Certificates = append(r.Certificates, testCert(nil))
+
+	results, err := r.Run(t.Context())
+	require.ErrorContains(t, err, "broken: failed to probe down:443")
+	require.Len(t, results, 2)
+	assert.Equal(t, ActionIssued, results[1].Action)
+}

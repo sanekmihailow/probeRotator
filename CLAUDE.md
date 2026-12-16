@@ -5,8 +5,14 @@
 **proberotator** renews TLS certificates automatically:
 
 1. blackbox_exporter (queried directly via `/probe`, or through Prometheus) reports how many days are left
-2. when `days_left <= threshold`, a new certificate is issued with lego (library, dns-01: selectel, cloudflare, any lego provider by name)
+2. when `days_left <= threshold`, a new certificate is issued with lego over dns-01
 3. only after a successful issue, proberotator delivers the certificate to servers and reloads the service
+
+blackbox_exporter and the lego binary are installed on the same vm as proberotator: these are its two runtime dependencies.
+Issuers (`--issuer` / `PROBEROTATOR_ISSUER`):
+- `lego-cli` (default): runs the lego v5 binary (`--lego` / `PROBEROTATOR_LEGO`), every lego dns provider works;
+  lego keeps its account and files in `<storage>/lego`, certificates named by `--cert.name` (the config name)
+- `lego-lib` (fallback): lego compiled in, only the providers listed in `pkg/acme/providers.go`; account in `<storage>/accounts`
 
 Delivery is push over ssh/sftp, or pull by an agent running on the target host. The same integration code serves both.
 Integrations: nginx first; apache, caddy, traefik, tomcat, docker and kubernetes later.
@@ -23,14 +29,20 @@ pkg/executor/          Interface; Local (agent) and Remote (ssh + sftp, known_ho
 pkg/integration/       Interface{Deploy}; Executor consumer interface + mocks/; nginx.go
 pkg/probe/             Blackbox (/probe, text format) and Prometheus (/api/v1/query); retries via repeater, ErrNoExpiry is final
 pkg/store/             <dir>/certs/<name>/{fullchain,chain,key}.pem + meta.json (written last, holds fingerprint and pending targets), flock
-pkg/acme/              Issuer over lego: account per ca host and email in <AccountDir>, dns-01 via an explicit provider list
+pkg/acme/              CLI (runs `lego run ...`, reads <path>/certificates/<name>.{crt,key,issuer.crt}, checks version and
+                       providers via `lego dnshelp`) and Lib (lego compiled in, explicit provider list); both are rotator.Issuer
+pkg/deliver/           Pusher: ssh targets via executor.Remote + integration, agent targets are left for the agent to pull
+pkg/rotator/           one cycle per certificate; consumer interfaces Prober, Issuer, Deployer, Store + mocks/
+internal/sshtest/      openssh-server container with a sudo user, key and known_hosts, for tests
+internal/pebbletest/   pebble + challtestsrv containers, for tests
 deployments/           examples: blackbox.yml with the tls_expiry module
 ```
 
-Commands: `validate` (config summary), `check` (probe all certificates, print days left and the decision, changes nothing).
+Commands: `validate` (config summary, dns provider credentials), `check` (probe, print days left and the decision,
+changes nothing), `run` (one renewal cycle: `--dry-run`, `--force`, `--cert name`; storage via `--storage`/`PROBEROTATOR_STORAGE`).
 
 Planned, see `.md/PLAN_0.md`:
-`pkg/rotator` (one cycle blackbox → lego → deploy), `pkg/deliver` (ssh push, agent api server, agent), `pkg/metrics`.
+daemon (interval loop, `/metrics`, agent api server), agent (pull), `pkg/metrics`.
 
 ### Key rules of the domain
 
@@ -40,11 +52,21 @@ Planned, see `.md/PLAN_0.md`:
   use a module with `insecure_skip_verify` (`deployments/blackbox.yml`), otherwise such a certificate is never renewed
 - deploy only after a successful issue; a failed deploy keeps the cert in store as pending and the next cycle redeploys it
   without reissuing (let's encrypt rate limits)
+- when the stored certificate expires later than the served one, it is redeployed instead of reissued; compare with the
+  served expiry, not with the threshold: cas issue short-lived (6 day) certificates too
+- a stored certificate whose domains differ from the config is ignored, pending deploys of it are dropped
+- dns provider credentials are checked at start (`validate`, `run`), not at renewal time
 - nginx deploy is idempotent by leaf fingerprint: stage in a temp dir as the ssh user, `install` to `*.new` with final
   owner/mode (key 0600), back up to `*.bak`, swap, `nginx -t`, roll back on failure, reload on success
-- dns providers are registered explicitly in `pkg/acme/providers.go` (cloudflare, selectel, selectelv2, exec): lego's
-  registry of all providers pulls ~230 modules; add a provider with one line there, credentials come from lego's env vars
-- container tests (pebble, ssh) are skipped with `go test -short`
+- lego-lib registers dns providers explicitly in `pkg/acme/providers.go` (cloudflare, selectel, selectelv2, exec): lego's
+  registry of all providers pulls ~230 modules; lego-cli has them all. credentials always come from lego's env vars
+- lego-cli needs lego v5+: flags go after the command (`lego run --path ...`). `run` renews only when lego thinks it is
+  due and sleeps randomly first, so proberotator passes `--renew-force --no-random-sleep --force-cert-domains`: the
+  decision to issue is proberotator's
+- lego-cli provider check: `lego dnshelp --code X` must succeed, and when it lists credentials at least one must be set
+  (providers accept alternative credential sets and aliases)
+- container tests (pebble, ssh) are skipped with `go test -short`; lego-cli tests need the lego binary from
+  `PROBEROTATOR_TEST_LEGO` or PATH and are skipped without it
 - yaml holds structured data only (probe, acme, dns, certificates); scalar runtime settings are flags with env vars
 
 ## Build, lint and test

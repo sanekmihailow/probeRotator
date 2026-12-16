@@ -9,6 +9,8 @@ import (
 )
 
 func TestValidateCmd(t *testing.T) {
+	t.Setenv("CF_DNS_API_TOKEN", "token")
+	t.Setenv("SELECTEL_API_TOKEN", "token")
 	tbl := []struct {
 		name     string
 		global   int
@@ -20,12 +22,26 @@ func TestValidateCmd(t *testing.T) {
 	for _, tt := range tbl {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			c := validateCmd{configOpts: configOpts{Config: "../../pkg/config/testdata/config.yml", RenewBeforeDays: tt.global}, out: &buf}
+			c := validateCmd{configOpts: configOpts{Config: "../../pkg/config/testdata/config.yml", RenewBeforeDays: tt.global},
+				issuerOpts: issuerOpts{Issuer: issuerLib}, out: &buf}
 			require.NoError(t, c.run(t.Context()))
 			assert.Contains(t, buf.String(), tt.wantLine)
 			assert.Contains(t, buf.String(), "target agent:web2 via agent")
 		})
 	}
+
+	t.Run("missing dns credentials", func(t *testing.T) {
+		t.Setenv("SELECTEL_API_TOKEN", "")
+		c := validateCmd{configOpts: configOpts{Config: "../../pkg/config/testdata/config.yml"}, issuerOpts: issuerOpts{Issuer: issuerLib},
+			out: &bytes.Buffer{}}
+		require.ErrorContains(t, c.run(t.Context()), "failed to init dns provider selectel")
+	})
+
+	t.Run("lego binary missing", func(t *testing.T) {
+		c := validateCmd{configOpts: configOpts{Config: "../../pkg/config/testdata/config.yml"},
+			issuerOpts: issuerOpts{Issuer: issuerCLI, Lego: "/nonexistent/lego"}, out: &bytes.Buffer{}}
+		require.ErrorContains(t, c.run(t.Context()), `lego binary "/nonexistent/lego" not found`)
+	})
 
 	t.Run("invalid config", func(t *testing.T) {
 		c := validateCmd{configOpts: configOpts{Config: "../../pkg/config/testdata/invalid.yml"}, out: &bytes.Buffer{}}

@@ -13,20 +13,26 @@ import (
 // validateCmd loads the config and prints the effective settings of every certificate.
 type validateCmd struct {
 	configOpts
+	issuerOpts
 
 	out io.Writer
 }
 
-func (c *validateCmd) run(_ context.Context) error {
+func (c *validateCmd) run(ctx context.Context) error {
 	conf, err := config.Load(c.Config)
 	if err != nil {
 		return err
+	}
+	_, check := c.newIssuer(conf, "")
+	if err := checkProviders(ctx, check, conf.Certificates, conf.DNS); err != nil {
+		return fmt.Errorf("config is valid, but %w", err)
 	}
 	out := c.out
 	if out == nil {
 		out = os.Stdout
 	}
-	_, _ = fmt.Fprintf(out, "config %s is valid, probe source: %s, acme: %s\n", c.Config, conf.Probe.Source, conf.ACME.Directory)
+	_, _ = fmt.Fprintf(out, "config %s is valid, probe source: %s, acme: %s, issuer: %s\n", c.Config, conf.Probe.Source,
+		conf.ACME.Directory, c.Issuer)
 	for _, cert := range conf.Certificates {
 		_, _ = fmt.Fprintf(out, "- %s: domains=%s dns=%s renew_before_days=%d probe=%s\n", cert.Name,
 			strings.Join(cert.Domains, ","), cert.Provider(conf.DNS), cert.RenewBefore(c.RenewBeforeDays),

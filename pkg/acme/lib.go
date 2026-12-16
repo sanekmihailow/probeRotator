@@ -34,8 +34,9 @@ var keyTypes = map[string]certcrypto.KeyType{
 	"ec256": certcrypto.EC256, "ec384": certcrypto.EC384, "rsa2048": certcrypto.RSA2048, "rsa4096": certcrypto.RSA4096,
 }
 
-// Issuer obtains certificates from an acme CA.
-type Issuer struct {
+// Lib obtains certificates from an acme CA with lego compiled in. It is the fallback issuer,
+// selected with PROBEROTATOR_ISSUER=lego-lib, and supports only the providers in providers.go.
+type Lib struct {
 	Email                   string
 	Directory               string   // acme directory url
 	KeyType                 string   // ec256, ec384, rsa2048 or rsa4096
@@ -56,7 +57,7 @@ type Request struct {
 
 // Issue obtains a new certificate for the request. lego has no cancellation, so ctx is
 // checked only before the order starts.
-func (i *Issuer) Issue(ctx context.Context, req Request) (bundle.Bundle, error) {
+func (i *Lib) Issue(ctx context.Context, req Request) (bundle.Bundle, error) {
 	if err := ctx.Err(); err != nil {
 		return bundle.Bundle{}, err
 	}
@@ -86,7 +87,7 @@ func (i *Issuer) Issue(ctx context.Context, req Request) (bundle.Bundle, error) 
 }
 
 // client makes a lego client with a registered account, registering it on first use.
-func (i *Issuer) client(keyType certcrypto.KeyType) (*lego.Client, error) {
+func (i *Lib) client(keyType certcrypto.KeyType) (*lego.Client, error) {
 	user, err := i.loadAccount()
 	if err != nil {
 		return nil, err
@@ -116,7 +117,7 @@ func (i *Issuer) client(keyType certcrypto.KeyType) (*lego.Client, error) {
 	return client, nil
 }
 
-func (i *Issuer) setDNSProvider(client *lego.Client, name string) error {
+func (i *Lib) setDNSProvider(client *lego.Client, name string) error {
 	mk := i.NewProvider
 	if mk == nil {
 		mk = NewProvider
@@ -150,7 +151,7 @@ func (a *account) GetRegistration() *registration.Resource { return a.registrati
 func (a *account) GetPrivateKey() crypto.PrivateKey        { return a.key }
 
 // accountPath returns <AccountDir>/<ca host>/<email>, so staging and production accounts never mix.
-func (i *Issuer) accountPath() (string, error) {
+func (i *Lib) accountPath() (string, error) {
 	u, err := url.Parse(i.Directory)
 	if err != nil || u.Host == "" {
 		return "", fmt.Errorf("invalid acme directory %q", i.Directory)
@@ -163,7 +164,7 @@ func (i *Issuer) accountPath() (string, error) {
 }
 
 // loadAccount reads the account key and registration, making a new key when there is none.
-func (i *Issuer) loadAccount() (*account, error) {
+func (i *Lib) loadAccount() (*account, error) {
 	dir, err := i.accountPath()
 	if err != nil {
 		return nil, err
@@ -191,7 +192,7 @@ func (i *Issuer) loadAccount() (*account, error) {
 	return acc, nil
 }
 
-func (i *Issuer) saveRegistration(reg *registration.Resource) error {
+func (i *Lib) saveRegistration(reg *registration.Resource) error {
 	dir, err := i.accountPath()
 	if err != nil {
 		return err

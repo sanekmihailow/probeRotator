@@ -74,7 +74,8 @@ func Connect(ctx context.Context, p RemoteParams) (*Remote, error) {
 	return &Remote{client: client, sftp: sc}, nil
 }
 
-// Run executes cmd in a new ssh session, ctx cancellation closes the session.
+// Run executes cmd in a new ssh session. On ctx cancellation it signals the command, closes
+// the session and returns right away: closing alone doesn't unblock a running command.
 func (r *Remote) Run(ctx context.Context, cmd string) (string, error) {
 	sess, err := r.client.NewSession()
 	if err != nil {
@@ -82,21 +83,27 @@ func (r *Remote) Run(ctx context.Context, cmd string) (string, error) {
 	}
 	defer sess.Close()
 
-	done := make(chan struct{})
-	defer close(done)
+	type result struct {
+		out []byte
+		err error
+	}
+	done := make(chan result, 1)
 	go func() {
-		select {
-		case <-ctx.Done():
-			_ = sess.Close()
-		case <-done:
-		}
+		out, runErr := sess.CombinedOutput(cmd)
+		done <- result{out: out, err: runErr}
 	}()
 
-	out, err := sess.CombinedOutput(cmd)
-	if err != nil {
-		return string(out), fmt.Errorf("failed to run %q: %w: %s", cmd, err, strings.TrimSpace(string(out)))
+	select {
+	case <-ctx.Done():
+		_ = sess.Signal(ssh.SIGKILL)
+		_ = sess.Close()
+		return "", fmt.Errorf("failed to run %q: %w", cmd, ctx.Err())
+	case res := <-done:
+		if res.err != nil {
+			return string(res.out), fmt.Errorf("failed to run %q: %w: %s", cmd, res.err, strings.TrimSpace(string(res.out)))
+		}
+		return string(res.out), nil
 	}
-	return string(out), nil
 }
 
 // WriteFile writes data to path over sftp, setting mode before any data is written.

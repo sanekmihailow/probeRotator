@@ -46,7 +46,7 @@ func TestProviders(t *testing.T) {
 	assert.Equal(t, []string{"cloudflare", "exec", "selectel", "selectelv2"}, Providers())
 }
 
-func TestIssuer_AccountPath(t *testing.T) {
+func TestLib_AccountPath(t *testing.T) {
 	tbl := []struct {
 		name, directory, email, want, wantErr string
 	}{
@@ -61,7 +61,7 @@ func TestIssuer_AccountPath(t *testing.T) {
 	}
 	for _, tt := range tbl {
 		t.Run(tt.name, func(t *testing.T) {
-			i := Issuer{Directory: tt.directory, Email: tt.email, AccountDir: "acc"}
+			i := Lib{Directory: tt.directory, Email: tt.email, AccountDir: "acc"}
 			got, err := i.accountPath()
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
@@ -73,8 +73,8 @@ func TestIssuer_AccountPath(t *testing.T) {
 	}
 }
 
-func TestIssuer_LoadAccount(t *testing.T) {
-	i := Issuer{Directory: "https://ca.example/dir", Email: "a@b.c", AccountDir: t.TempDir()}
+func TestLib_LoadAccount(t *testing.T) {
+	i := Lib{Directory: "https://ca.example/dir", Email: "a@b.c", AccountDir: t.TempDir()}
 
 	first, err := i.loadAccount()
 	require.NoError(t, err)
@@ -93,9 +93,9 @@ func TestIssuer_LoadAccount(t *testing.T) {
 	require.ErrorContains(t, err, "failed to parse account key")
 }
 
-func TestIssuer_IssueErrors(t *testing.T) {
+func TestLib_IssueErrors(t *testing.T) {
 	t.Run("unsupported key type", func(t *testing.T) {
-		i := Issuer{KeyType: "dsa"}
+		i := Lib{KeyType: "dsa"}
 		_, err := i.Issue(t.Context(), Request{Name: "x"})
 		require.ErrorContains(t, err, "unsupported key type")
 	})
@@ -103,7 +103,7 @@ func TestIssuer_IssueErrors(t *testing.T) {
 	t.Run("canceled context", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		_, err := (&Issuer{KeyType: "ec256"}).Issue(ctx, Request{Name: "x"})
+		_, err := (&Lib{KeyType: "ec256"}).Issue(ctx, Request{Name: "x"})
 		require.ErrorIs(t, err, context.Canceled)
 	})
 }

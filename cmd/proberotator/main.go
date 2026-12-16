@@ -19,6 +19,7 @@ var revision = "latest"
 type options struct {
 	Validate validateCmd `command:"validate" description:"validate the config and print what is configured"`
 	Check    checkCmd    `command:"check" description:"probe certificates, show days left and the renewal decision, change nothing"`
+	Run      runCmd      `command:"run" description:"run one renewal cycle: probe, issue when due, deploy"`
 
 	Dbg bool `long:"dbg" env:"DEBUG" description:"debug mode"`
 }
@@ -53,6 +54,7 @@ func main() {
 	commands := map[string]command{
 		"validate": &opts.Validate,
 		"check":    &opts.Check,
+		"run":      &opts.Run,
 	}
 	cmd, ok := commands[p.Active.Name]
 	if !ok {

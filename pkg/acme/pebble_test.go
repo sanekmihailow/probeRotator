@@ -2,7 +2,6 @@ package acme
 
 import (
 	"bytes"
-	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -15,23 +14,19 @@ import (
 	"github.com/go-acme/lego/v4/challenge/dns01"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/network"
-	"github.com/testcontainers/testcontainers-go/wait"
+
+	"github.com/itvolga/proberotator/internal/pebbletest"
 )
 
-// TestIssuer_IssueWithPebble issues real certificates from pebble, the test acme server,
+// TestLib_IssueWithPebble issues real certificates from pebble, the test acme server,
 // solving dns-01 through pebble-challtestsrv, the test dns server pebble validates against.
-func TestIssuer_IssueWithPebble(t *testing.T) {
-	if testing.Short() {
-		t.Skip("container test")
-	}
+func TestLib_IssueWithPebble(t *testing.T) {
 	ctx := t.Context()
-	directory, challtestsrv := startPebble(ctx, t)
+	pebble := pebbletest.Start(t)
 
-	i := Issuer{
+	i := Lib{
 		Email:                   "admin@example.com",
-		Directory:               directory,
+		Directory:               pebble.Directory,
 		KeyType:                 "ec256",
 		AccountDir:              t.TempDir(),
 		DisablePropagationCheck: true, // challtestsrv is not a real authoritative server
@@ -40,7 +35,7 @@ func TestIssuer_IssueWithPebble(t *testing.T) {
 		}},
 		NewProvider: func(name string) (challenge.Provider, error) {
 			assert.Equal(t, "challtestsrv", name)
-			return &challtestsrvProvider{url: challtestsrv}, nil
+			return &challtestsrvProvider{url: pebble.Challtestsrv}, nil
 		},
 	}
 
@@ -58,40 +53,6 @@ func TestIssuer_IssueWithPebble(t *testing.T) {
 	again, err := i.Issue(ctx, Request{Name: "example", Domains: []string{"example.test"}, Provider: "challtestsrv"})
 	require.NoError(t, err, "second issue reuses the registered account")
 	assert.NotEqual(t, b.Fingerprint, again.Fingerprint)
-}
-
-// startPebble runs challtestsrv and pebble on a shared network and returns pebble's
-// directory url and challtestsrv's management url.
-func startPebble(ctx context.Context, t *testing.T) (directory, challtestsrv string) {
-	t.Helper()
-	nw, err := network.New(ctx)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = nw.Remove(context.Background()) })
-
-	dnsSrv, err := testcontainers.Run(ctx, "ghcr.io/letsencrypt/pebble-challtestsrv:latest",
-		testcontainers.WithCmd("-defaultIPv6", "", "-defaultIPv4", "127.0.0.1"),
-		testcontainers.WithExposedPorts("8055/tcp"),
-		network.WithNetwork([]string{"challtestsrv"}, nw),
-		testcontainers.WithWaitStrategy(wait.ForListeningPort("8055/tcp")),
-	)
-	testcontainers.CleanupContainer(t, dnsSrv)
-	require.NoError(t, err)
-
-	pebble, err := testcontainers.Run(ctx, "ghcr.io/letsencrypt/pebble:latest",
-		testcontainers.WithCmd("-config", "test/config/pebble-config.json", "-dnsserver", "challtestsrv:8053"),
-		testcontainers.WithEnv(map[string]string{"PEBBLE_VA_NOSLEEP": "1", "PEBBLE_WFE_NONCEREJECT": "0"}),
-		testcontainers.WithExposedPorts("14000/tcp"),
-		network.WithNetwork([]string{"pebble"}, nw),
-		testcontainers.WithWaitStrategy(wait.ForListeningPort("14000/tcp")),
-	)
-	testcontainers.CleanupContainer(t, pebble)
-	require.NoError(t, err)
-
-	pebbleURL, err := pebble.PortEndpoint(ctx, "14000/tcp", "https")
-	require.NoError(t, err)
-	challURL, err := dnsSrv.PortEndpoint(ctx, "8055/tcp", "http")
-	require.NoError(t, err)
-	return pebbleURL + "/dir", challURL
 }
 
 // challtestsrvProvider solves dns-01 by setting txt records through challtestsrv's api.
