@@ -1,0 +1,84 @@
+# proberotator
+
+**Русский** | [English](README.md)
+
+Автоматическое обновление TLS-сертификатов:
+
+1. **blackbox_exporter** сообщает, сколько дней осталось у сертификата, который отдаёт сервер;
+2. когда осталось `≤ порога` дней, **lego** выпускает новый сертификат через DNS-01;
+3. только после успешного выпуска **proberotator** доставляет сертификат на серверы и перезагружает службу.
+
+blackbox_exporter и lego (v5) ставятся на ту же ВМ, что и proberotator. Интеграции: nginx (сейчас), позже apache,
+caddy, traefik, tomcat, docker, kubernetes.
+
+## Установка
+
+На ВМ с proberotator:
+
+- [blackbox_exporter](https://github.com/prometheus/blackbox_exporter) с модулем `tls_expiry` из
+  [deployments/blackbox.yml](deployments/blackbox.yml). Стандартный `http_2xx` проверяет сертификат и для уже
+  истёкшего не отдаёт срок, такой сертификат proberotator не увидел бы;
+- [lego v5](https://github.com/go-acme/lego/releases) в `/usr/local/bin/lego`;
+- `make build` → `.bin/proberotator` в `/usr/local/bin/`;
+- конфиг по образцу [deployments/config.example.yml](deployments/config.example.yml) в `/etc/proberotator/config.yml`,
+  переменные окружения по образцу [deployments/proberotator.env.example](deployments/proberotator.env.example).
+
+Проверка настройки, ничего не меняет:
+
+```sh
+proberotator validate   # конфиг, наличие lego v5 и учётных данных DNS-провайдеров
+proberotator check      # сколько дней осталось и что будет сделано: ok / renew
+proberotator run --dry-run
+```
+
+## Режимы
+
+| Команда  | Что делает | systemd |
+|----------|------------|---------|
+| `run`    | один цикл: опрос, выпуск при необходимости, доставка; для cron или таймера | `proberotator-run.service` + `.timer` |
+| `daemon` | циклы по интервалу, `/metrics`, `/ping` и API для агентов | `proberotator.service` |
+| `agent`  | на целевом сервере: забирает сертификаты у daemon и ставит их локально | `proberotator-agent.service` |
+
+`run` и `daemon` не работают одновременно с одним хранилищем: второй завершится с ошибкой блокировки.
+
+## Порог обновления
+
+Общий порог задаётся в `PROBEROTATOR_RENEW_BEFORE_DAYS` (по умолчанию 30), для сертификата его можно переопределить
+полем `renew_before_days`. Выпуск запускается, когда blackbox показывает `days_left ≤ порог`. Если blackbox недоступен,
+выпуска нет: вслепую не обновляем.
+
+Если на сервер уже доставлен сертификат новее, чем видит blackbox, или доставка в прошлый раз не удалась,
+proberotator доставляет сохранённый сертификат и не выпускает новый, чтобы не упереться в лимиты Let's Encrypt.
+
+## Выпуск
+
+| `PROBEROTATOR_ISSUER` | Как выпускает | DNS-провайдеры |
+|-----------------------|---------------|----------------|
+| `lego-cli` (по умолчанию) | запускает бинарник lego v5 (`PROBEROTATOR_LEGO`) | все провайдеры lego |
+| `lego-lib` | встроенная библиотека lego v5, запасной вариант | cloudflare, selectel, selectelv2, exec |
+
+Учётные данные провайдера передаются через переменные окружения с именами из lego: `lego dnshelp --code selectel`.
+
+## Доставка
+
+- **ssh**: proberotator подключается к серверу (ключ, обязательная проверка `known_hosts`), кладёт файлы во временную
+  папку, через `sudo install` ставит их рядом с рабочими как `*.new`, делает бэкап в `*.bak`, подменяет, запускает
+  `nginx -t` и при ошибке откатывает, иначе `systemctl reload nginx`. Если на сервере уже этот сертификат, ничего не
+  делает.
+- **agent**: агент на сервере опрашивает API daemon с Bearer-токеном и ставит сертификат так же, локально. Без TLS
+  daemon не отдаёт ключи агентам, если не включить `PROBEROTATOR_ALLOW_PLAIN_HTTP`.
+
+## Метрики
+
+`daemon` отдаёт на `/metrics`: `proberotator_cert_days_left`, `proberotator_cert_threshold_days`,
+`proberotator_cert_ok`, `proberotator_cert_pending_targets`, `proberotator_issues_total`,
+`proberotator_deploys_total`, `proberotator_last_cycle_success`, `proberotator_last_cycle_timestamp_seconds`.
+
+## Разработка
+
+```sh
+make test   # с тестами в контейнерах (docker): sshd, pebble
+go test -short ./...                                 # без контейнеров
+PROBEROTATOR_TEST_LEGO=/path/to/lego go test ./...   # плюс тесты с бинарником lego
+make lint
+```

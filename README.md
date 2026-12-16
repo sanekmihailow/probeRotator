@@ -1,82 +1,83 @@
 # proberotator
 
-Автоматическое обновление TLS-сертификатов:
+[Русский](README.ru.md) | **English**
 
-1. **blackbox_exporter** сообщает, сколько дней осталось у сертификата, который отдаёт сервер;
-2. когда осталось `≤ порога` дней, **lego** выпускает новый сертификат через DNS-01;
-3. только после успешного выпуска **proberotator** доставляет сертификат на серверы и перезагружает службу.
+Automatic TLS certificate renewal:
 
-blackbox_exporter и lego (v5) ставятся на ту же ВМ, что и proberotator. Интеграции: nginx (сейчас), позже apache,
-caddy, traefik, tomcat, docker, kubernetes.
+1. **blackbox_exporter** reports how many days are left on the certificate a server serves;
+2. when `≤ threshold` days are left, **lego** issues a new certificate over DNS-01;
+3. only after a successful issue, **proberotator** delivers the certificate to the servers and reloads the service.
 
-## Установка
+blackbox_exporter and lego (v5) are installed on the same VM as proberotator. Integrations: nginx (now); apache,
+caddy, traefik, tomcat, docker and kubernetes later.
 
-На ВМ с proberotator:
+## Installation
 
-- [blackbox_exporter](https://github.com/prometheus/blackbox_exporter) с модулем `tls_expiry` из
-  [deployments/blackbox.yml](deployments/blackbox.yml). Стандартный `http_2xx` проверяет сертификат и для уже
-  истёкшего не отдаёт срок, такой сертификат proberotator не увидел бы;
-- [lego v5](https://github.com/go-acme/lego/releases) в `/usr/local/bin/lego`;
-- `make build` → `.bin/proberotator` в `/usr/local/bin/`;
-- конфиг по образцу [deployments/config.example.yml](deployments/config.example.yml) в `/etc/proberotator/config.yml`,
-  переменные окружения по образцу [deployments/proberotator.env.example](deployments/proberotator.env.example).
+On the proberotator VM:
 
-Проверка настройки, ничего не меняет:
+- [blackbox_exporter](https://github.com/prometheus/blackbox_exporter) with the `tls_expiry` module from
+  [deployments/blackbox.yml](deployments/blackbox.yml). The stock `http_2xx` module verifies certificates and reports no
+  expiry for an already expired one, so proberotator would never see it;
+- [lego v5](https://github.com/go-acme/lego/releases) as `/usr/local/bin/lego`;
+- `make build` → copy `.bin/proberotator` to `/usr/local/bin/`;
+- config based on [deployments/config.example.yml](deployments/config.example.yml) in `/etc/proberotator/config.yml`,
+  environment based on [deployments/proberotator.env.example](deployments/proberotator.env.example).
+
+Check the setup, nothing is changed:
 
 ```sh
-proberotator validate   # конфиг, наличие lego v5 и учётных данных DNS-провайдеров
-proberotator check      # сколько дней осталось и что будет сделано: ok / renew
+proberotator validate   # config, lego v5 present, dns provider credentials set
+proberotator check      # days left and what would be done: ok / renew
 proberotator run --dry-run
 ```
 
-## Режимы
+## Modes
 
-| Команда  | Что делает | systemd |
-|----------|------------|---------|
-| `run`    | один цикл: опрос, выпуск при необходимости, доставка; для cron или таймера | `proberotator-run.service` + `.timer` |
-| `daemon` | циклы по интервалу, `/metrics`, `/ping` и API для агентов | `proberotator.service` |
-| `agent`  | на целевом сервере: забирает сертификаты у daemon и ставит их локально | `proberotator-agent.service` |
+| Command  | What it does | systemd |
+|----------|--------------|---------|
+| `run`    | one cycle: probe, issue when due, deliver; for cron or a timer | `proberotator-run.service` + `.timer` |
+| `daemon` | cycles on an interval, `/metrics`, `/ping` and the agent API | `proberotator.service` |
+| `agent`  | on a target server: pulls certificates from the daemon and installs them locally | `proberotator-agent.service` |
 
-`run` и `daemon` не работают одновременно с одним хранилищем: второй завершится с ошибкой блокировки.
+`run` and `daemon` never work on the same storage at once: the second one exits with a lock error.
 
-## Порог обновления
+## Renewal threshold
 
-Общий порог задаётся в `PROBEROTATOR_RENEW_BEFORE_DAYS` (по умолчанию 30), для сертификата его можно переопределить
-полем `renew_before_days`. Выпуск запускается, когда blackbox показывает `days_left ≤ порог`. Если blackbox недоступен,
-выпуска нет: вслепую не обновляем.
+The global threshold is `PROBEROTATOR_RENEW_BEFORE_DAYS` (30 by default), a certificate can override it with
+`renew_before_days`. A new certificate is issued when blackbox shows `days_left ≤ threshold`. When blackbox can't be
+reached, nothing is issued: no blind renewals.
 
-Если на сервер уже доставлен сертификат новее, чем видит blackbox, или доставка в прошлый раз не удалась,
-proberotator доставляет сохранённый сертификат и не выпускает новый, чтобы не упереться в лимиты Let's Encrypt.
+When a stored certificate is newer than the one blackbox sees, or the previous delivery failed, proberotator delivers
+the stored certificate instead of issuing a new one, to stay within Let's Encrypt rate limits.
 
-## Выпуск
+## Issuing
 
-| `PROBEROTATOR_ISSUER` | Как выпускает | DNS-провайдеры |
-|-----------------------|---------------|----------------|
-| `lego-cli` (по умолчанию) | запускает бинарник lego v5 (`PROBEROTATOR_LEGO`) | все провайдеры lego |
-| `lego-lib` | встроенная библиотека lego v5, запасной вариант | cloudflare, selectel, selectelv2, exec |
+| `PROBEROTATOR_ISSUER` | How it issues | DNS providers |
+|-----------------------|---------------|---------------|
+| `lego-cli` (default) | runs the lego v5 binary (`PROBEROTATOR_LEGO`) | every lego provider |
+| `lego-lib` | lego v5 library compiled in, the fallback | cloudflare, selectel, selectelv2, exec |
 
-Учётные данные провайдера передаются через переменные окружения с именами из lego: `lego dnshelp --code selectel`.
+Provider credentials are environment variables named as in lego: `lego dnshelp --code selectel`.
 
-## Доставка
+## Delivery
 
-- **ssh**: proberotator подключается к серверу (ключ, обязательная проверка `known_hosts`), кладёт файлы во временную
-  папку, через `sudo install` ставит их рядом с рабочими как `*.new`, делает бэкап в `*.bak`, подменяет, запускает
-  `nginx -t` и при ошибке откатывает, иначе `systemctl reload nginx`. Если на сервере уже этот сертификат, ничего не
-  делает.
-- **agent**: агент на сервере опрашивает API daemon с Bearer-токеном и ставит сертификат так же, локально. Без TLS
-  daemon не отдаёт ключи агентам, если не включить `PROBEROTATOR_ALLOW_PLAIN_HTTP`.
+- **ssh**: proberotator connects to the server (key auth, `known_hosts` is checked), stages the files in a temp dir,
+  installs them next to the live ones as `*.new` with `sudo install`, backs up to `*.bak`, swaps, runs `nginx -t` and
+  rolls back on failure, otherwise `systemctl reload nginx`. Nothing happens when the server already has the certificate.
+- **agent**: the agent on the server polls the daemon API with a bearer token and installs the certificate the same way,
+  locally. Without TLS the daemon doesn't hand private keys to agents unless `PROBEROTATOR_ALLOW_PLAIN_HTTP` is set.
 
-## Метрики
+## Metrics
 
-`daemon` отдаёт на `/metrics`: `proberotator_cert_days_left`, `proberotator_cert_threshold_days`,
+`daemon` serves on `/metrics`: `proberotator_cert_days_left`, `proberotator_cert_threshold_days`,
 `proberotator_cert_ok`, `proberotator_cert_pending_targets`, `proberotator_issues_total`,
 `proberotator_deploys_total`, `proberotator_last_cycle_success`, `proberotator_last_cycle_timestamp_seconds`.
 
-## Разработка
+## Development
 
 ```sh
-make test   # с тестами в контейнерах (docker): sshd, pebble
-go test -short ./...                                 # без контейнеров
-PROBEROTATOR_TEST_LEGO=/path/to/lego go test ./...   # плюс тесты с бинарником lego
+make test   # with container tests (docker): sshd, pebble
+go test -short ./...                                 # without containers
+PROBEROTATOR_TEST_LEGO=/path/to/lego go test ./...   # plus tests with the lego binary
 make lint
 ```
