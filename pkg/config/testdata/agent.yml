@@ -1,0 +1,4 @@
+certificates:
+  - name: example
+    integration: nginx
+    nginx: {cert_path: /etc/nginx/ssl/example.crt, key_path: /etc/nginx/ssl/example.key}

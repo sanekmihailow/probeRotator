@@ -3,7 +3,8 @@ module github.com/itvolga/proberotator
 go 1.26.5
 
 require (
-	github.com/go-pkgz/lgr v0.13.0
+	github.com/go-pkgz/lgr v0.14.1
+	github.com/go-pkgz/repeater/v2 v2.3.0
 	github.com/jessevdk/go-flags v1.6.1
 	github.com/pkg/sftp v1.13.13
 	github.com/stretchr/testify v1.12.1

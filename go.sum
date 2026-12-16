@@ -1,5 +1,7 @@
-github.com/go-pkgz/lgr v0.13.0 h1:u/MrY56fl8OFpd+7vobrK5OLtiE9ijzL3O1zZOWLJJI=
-github.com/go-pkgz/lgr v0.13.0/go.mod h1:Lw6DkNRnCPyX07mqkiUK/p+eA1opq4GKkWfWia64RA8=
+github.com/go-pkgz/lgr v0.14.1 h1:PelqAvNHqivCDRdsoVFmhIzVJidZY1YX1xZvxCExWsM=
+github.com/go-pkgz/lgr v0.14.1/go.mod h1:Lw6DkNRnCPyX07mqkiUK/p+eA1opq4GKkWfWia64RA8=
+github.com/go-pkgz/repeater/v2 v2.3.0 h1:wnpXs0X+QLIBNy055KHCWinp7TrgVB84yZjUHfngA7A=
+github.com/go-pkgz/repeater/v2 v2.3.0/go.mod h1:RgX5vUbLKq7PV82QUDP5pFbQS1os4Z+U9XzKymK23A8=
 github.com/jessevdk/go-flags v1.6.1 h1:Cvu5U8UGrLay1rZfv/zP7iLpSHGUZ/Ou68T0iX1bBK4=
 github.com/jessevdk/go-flags v1.6.1/go.mod h1:Mk8T1hIAWpOiJiHa9rJASDK2UGWji0EuPGBnNLMooyc=
 github.com/kr/fs v0.1.0 h1:Jskdu9ieNAYnjxsi0LbQp1ulIKZV1LAFgK1tWhpZgl8=

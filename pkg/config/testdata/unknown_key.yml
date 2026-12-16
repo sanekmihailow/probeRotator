@@ -1,0 +1,10 @@
+probe:
+  blackbox: {url: "http://blackbox:9115"}
+acme: {email: admin@example.com}
+dns: {default_provider: selectel}
+certificates:
+  - name: example
+    domains: [example.com]
+    renew_befor_days: 14
+    probe_targets: ["https://example.com"]
+    targets: [{host: web1, user: deploy, integration: nginx, nginx: {cert_path: /a.crt, key_path: /a.key}}]

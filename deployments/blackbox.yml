@@ -1,0 +1,16 @@
+# blackbox_exporter modules for proberotator.
+#
+# a module that verifies certificates (like the stock http_2xx) reports no
+# probe_ssl_earliest_cert_expiry once a certificate has expired or is otherwise
+# invalid, so proberotator can't see that it needs a renewal. tls_expiry skips
+# verification and reports the expiry of whatever certificate the server presents.
+#
+# probe targets for this module are host:port, e.g. example.com:443
+modules:
+  tls_expiry:
+    prober: tcp
+    timeout: 15s
+    tcp:
+      tls: true
+      tls_config:
+        insecure_skip_verify: true

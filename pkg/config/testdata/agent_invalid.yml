@@ -1,0 +1,3 @@
+certificates:
+  - name: example
+    integration: nginx

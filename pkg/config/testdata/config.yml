@@ -1,0 +1,31 @@
+probe:
+  blackbox: {url: "http://blackbox:9115"}
+acme:
+  email: admin@example.com
+  directory: https://acme-staging-v02.api.letsencrypt.org/directory
+dns:
+  default_provider: selectel
+certificates:
+  - name: example
+    domains: [example.com, "*.example.com"]
+    dns_provider: cloudflare
+    renew_before_days: 14
+    probe_targets: ["https://example.com"]
+    verify: true
+    targets:
+      - host: web1:22
+        user: deploy
+        key_file: ~/.ssh/id_ed25519
+        integration: nginx
+        nginx: {cert_path: /etc/nginx/ssl/example.crt, key_path: /etc/nginx/ssl/example.key, sudo: true}
+      - transport: agent
+        agent_id: web2
+        token_env: PROBEROTATOR_AGENT_WEB2_TOKEN
+  - name: other
+    domains: [other.com]
+    probe_targets: ["https://other.com"]
+    targets:
+      - host: web3
+        user: deploy
+        integration: nginx
+        nginx: {cert_path: /etc/nginx/ssl/other.crt, key_path: /etc/nginx/ssl/other.key}

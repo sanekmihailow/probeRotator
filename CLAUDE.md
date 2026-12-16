@@ -21,15 +21,21 @@ pkg/config/            yaml config, strict decoding (unknown keys fail), default
 pkg/bundle/            Bundle (cert, key, not_after, fingerprint), Leaf, DaysLeft, SameDomains, SelfSigned for tests
 pkg/executor/          Interface; Local (agent) and Remote (ssh + sftp, known_hosts required unless explicitly disabled)
 pkg/integration/       Interface{Deploy}; Executor consumer interface + mocks/; nginx.go
+pkg/probe/             Blackbox (/probe, text format) and Prometheus (/api/v1/query); retries via repeater, ErrNoExpiry is final
+deployments/           examples: blackbox.yml with the tls_expiry module
 ```
 
-Planned, see `.md/PLAN_0.md`: `pkg/probe` (blackbox, prometheus), `pkg/acme` (lego), `pkg/store` (issued certs + pending deploys, flock),
+Commands: `validate` (config summary), `check` (probe all certificates, print days left and the decision, changes nothing).
+
+Planned, see `.md/PLAN_0.md`: `pkg/acme` (lego), `pkg/store` (issued certs + pending deploys, flock),
 `pkg/rotator` (one cycle blackbox → lego → deploy), `pkg/deliver` (ssh push, agent api server, agent), `pkg/metrics`.
 
 ### Key rules of the domain
 
 - renew threshold: `renew_before_days` of the certificate, else `--renew-before-days` / `PROBEROTATOR_RENEW_BEFORE_DAYS`, else 30
 - issue when `days_left <= threshold` (inclusive); probe failure is a cycle error, never issue blindly
+- blackbox modules that verify certificates (stock `http_2xx`) report no expiry for an expired or invalid certificate;
+  use a module with `insecure_skip_verify` (`deployments/blackbox.yml`), otherwise such a certificate is never renewed
 - deploy only after a successful issue; a failed deploy keeps the cert in store as pending and the next cycle redeploys it
   without reissuing (let's encrypt rate limits)
 - nginx deploy is idempotent by leaf fingerprint: stage in a temp dir as the ssh user, `install` to `*.new` with final

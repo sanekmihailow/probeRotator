@@ -1,0 +1,100 @@
+package config
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestLoad(t *testing.T) {
+	c, err := Load("testdata/config.yml")
+	require.NoError(t, err)
+
+	assert.Equal(t, SourceBlackbox, c.Probe.Source, "default source")
+	assert.Equal(t, "http_2xx", c.Probe.Blackbox.Module, "default module")
+	assert.Equal(t, "ec256", c.ACME.KeyType, "default key type")
+	require.Len(t, c.Certificates, 2)
+
+	cert := c.Certificates[0]
+	assert.Equal(t, "cloudflare", cert.Provider(c.DNS))
+	assert.Equal(t, "selectel", c.Certificates[1].Provider(c.DNS), "default provider")
+	assert.True(t, cert.Verify)
+	require.Len(t, cert.Targets, 2)
+
+	ssh := cert.Targets[0]
+	assert.Equal(t, TransportSSH, ssh.Transport, "default transport")
+	assert.Equal(t, "web1:22", ssh.ID())
+	assert.Equal(t, "nginx", ssh.Type)
+	require.NotNil(t, ssh.Nginx)
+	assert.Equal(t, "/etc/nginx/ssl/example.crt", ssh.Nginx.CertPath)
+	assert.True(t, ssh.Nginx.Sudo)
+
+	agent := cert.Targets[1]
+	assert.Equal(t, "agent:web2", agent.ID())
+	assert.Equal(t, "PROBEROTATOR_AGENT_WEB2_TOKEN", agent.TokenEnv)
+}
+
+func TestLoad_Errors(t *testing.T) {
+	tbl := []struct {
+		name, file string
+		wantErrs   []string
+	}{
+		{name: "missing file", file: "testdata/nope.yml", wantErrs: []string{"failed to read config"}},
+		{name: "unknown key", file: "testdata/unknown_key.yml", wantErrs: []string{"renew_befor_days"}},
+		{name: "invalid", file: "testdata/invalid.yml", wantErrs: []string{
+			`probe.source must be "blackbox" or "prometheus"`, "acme.email is required", `acme.key_type "dsa"`,
+			"name must match", "no domains", "no dns_provider", "renew_before_days must be positive", "no probe_targets",
+			`transport must be "ssh" or "agent", got "ftp"`, "agent transport needs agent_id and token_env",
+			`unsupported integration "apache"`,
+		}},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Load(tt.file)
+			require.Error(t, err)
+			for _, want := range tt.wantErrs {
+				assert.ErrorContains(t, err, want)
+			}
+		})
+	}
+}
+
+func TestCertificate_RenewBefore(t *testing.T) {
+	own := 14
+	tbl := []struct {
+		name   string
+		cert   Certificate
+		global int
+		want   int
+	}{
+		{name: "global from env", cert: Certificate{}, global: 30, want: 30},
+		{name: "own overrides global", cert: Certificate{RenewBeforeDays: &own}, global: 30, want: 14},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.cert.RenewBefore(tt.global))
+		})
+	}
+}
+
+func TestConfig_DuplicateNames(t *testing.T) {
+	c, err := Load("testdata/config.yml")
+	require.NoError(t, err)
+	c.Certificates = append(c.Certificates, c.Certificates[0])
+	c.Certificates[0].Targets = append(c.Certificates[0].Targets, c.Certificates[0].Targets[0])
+	err = c.Validate()
+	require.ErrorContains(t, err, "duplicate name")
+	require.ErrorContains(t, err, "duplicate target id")
+}
+
+func TestLoadAgent(t *testing.T) {
+	a, err := LoadAgent("testdata/agent.yml")
+	require.NoError(t, err)
+	require.Len(t, a.Certificates, 1)
+	assert.Equal(t, "example", a.Certificates[0].Name)
+	assert.Equal(t, "/etc/nginx/ssl/example.key", a.Certificates[0].Nginx.KeyPath)
+
+	_, err = LoadAgent("testdata/agent_invalid.yml")
+	require.ErrorContains(t, err, "missing nginx options")
+}

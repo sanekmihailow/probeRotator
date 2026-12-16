@@ -1,0 +1,10 @@
+probe:
+  source: graphite
+acme: {key_type: dsa}
+certificates:
+  - name: "bad name"
+    renew_before_days: 0
+    targets:
+      - {transport: ftp}
+      - {transport: agent}
+      - {host: web1, user: u, integration: apache}
