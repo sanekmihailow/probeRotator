@@ -16,7 +16,8 @@ Issuers (`--issuer` / `PROBEROTATOR_ISSUER`):
   account in `<storage>/accounts`
 
 Delivery is push over ssh/sftp, or pull by an agent running on the target host. The same integration code serves both.
-Integrations: nginx, apache, caddy, traefik, tomcat, docker (pem files + test + reload presets), kubernetes (tls secret).
+Integrations: nginx, apache, caddy, traefik, tomcat, docker, haproxy (pem files + test + reload presets; haproxy writes one
+file: full chain, then the key, 0600), kubernetes (tls secret).
 
 Task and plan: `.md/TASK_0.md`, `.md/PLAN_0.md` (not committed).
 

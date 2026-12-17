@@ -86,6 +86,7 @@ Provider credentials are environment variables named as in lego: `lego dnshelp -
 | `caddy`   | pem files, `systemctl reload caddy` |
 | `traefik` | pem files, nothing else: the file provider watches them |
 | `tomcat`  | pem files for `SSLHostConfig` and/or a keystore: `pkcs12`, `pkcs12-legacy` (old JVMs) or `jks`; `systemctl restart tomcat` |
+| `haproxy` | one pem file with the full chain and the private key (`bind ... ssl crt`), `haproxy -c -f /etc/haproxy/haproxy.cfg`, `systemctl reload haproxy` |
 | `docker`  | pem files in a dir mounted into the container, `docker restart <container>` |
 | `kubernetes` | `kubernetes.io/tls` secret via `kubectl apply --server-side`, optional `rollout restart` |
 

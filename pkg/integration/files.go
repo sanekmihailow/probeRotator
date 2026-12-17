@@ -42,6 +42,7 @@ var filePresets = map[string]fileDefaults{
 	"caddy":   {reload: "systemctl reload caddy"},
 	"traefik": {}, // the file provider watches the files, nothing to run
 	"tomcat":  {reload: "systemctl restart tomcat"},
+	"haproxy": {test: "haproxy -c -f /etc/haproxy/haproxy.cfg", reload: "systemctl reload haproxy"},
 	"docker":  {},
 }
 
@@ -54,6 +55,7 @@ type Files struct {
 	opts         FileOptions
 	keystore     *keystoreSpec // tomcat only, nil when no keystore is configured
 	keystorePath string
+	combinedPath string // haproxy only: full chain and private key in one file
 }
 
 // newFiles validates options and fills the defaults of the integration kind.
@@ -155,6 +157,9 @@ func (f *Files) Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (bool,
 	if f.keystore != nil {
 		files = append(files, installFile{dst: f.keystorePath, staged: tmp + "/keystore", data: keystoreData, mode: "0600"})
 	}
+	if f.combinedPath != "" {
+		files = append(files, installFile{dst: f.combinedPath, staged: tmp + "/combined.pem", data: combinedPEM(b), mode: "0600"})
+	}
 	if err := f.stage(ctx, ex, files); err != nil {
 		return false, err
 	}
@@ -182,10 +187,23 @@ func (f *Files) Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (bool,
 	return true, nil
 }
 
+// combinedPEM is the full chain followed by the private key, the single file haproxy reads.
+func combinedPEM(b bundle.Bundle) []byte {
+	out := make([]byte, 0, len(b.Cert)+len(b.Key)+1)
+	out = append(out, b.Cert...)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	return append(out, b.Key...)
+}
+
 // isCurrent reports whether every configured output, the pem cert and the keystore entry,
 // already holds the certificate of the bundle.
 func (f *Files) isCurrent(ctx context.Context, ex Executor, b bundle.Bundle) bool {
 	if f.opts.CertPath != "" && f.fileFingerprint(ctx, ex, f.opts.CertPath, bundle.Fingerprint) != b.Fingerprint {
+		return false
+	}
+	if f.combinedPath != "" && f.fileFingerprint(ctx, ex, f.combinedPath, bundle.Fingerprint) != b.Fingerprint {
 		return false
 	}
 	if f.keystore == nil {

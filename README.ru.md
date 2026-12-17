@@ -87,6 +87,7 @@ proberotator доставляет сохранённый сертификат и
 | `caddy`   | PEM-файлы, `systemctl reload caddy` |
 | `traefik` | PEM-файлы и всё: file provider сам следит за ними |
 | `tomcat`  | PEM-файлы для `SSLHostConfig` и/или хранилище ключей: `pkcs12`, `pkcs12-legacy` (старые JVM) или `jks`; `systemctl restart tomcat` |
+| `haproxy` | один PEM-файл с цепочкой и закрытым ключом (`bind ... ssl crt`), `haproxy -c -f /etc/haproxy/haproxy.cfg`, `systemctl reload haproxy` |
 | `docker`  | PEM-файлы в папке, примонтированной в контейнер, `docker restart <container>` |
 | `kubernetes` | Secret `kubernetes.io/tls` через `kubectl apply --server-side`, по желанию `rollout restart` |
 

@@ -1,7 +1,7 @@
 // Package integration installs a certificate bundle into server software through an
 // Executor, so the same code runs over ssh (push) and locally (agent pull).
 //
-// File based integrations (nginx, apache, caddy, traefik, tomcat, docker) put pem files on
+// File based integrations (nginx, apache, caddy, traefik, tomcat, docker, haproxy) put pem files on
 // disk, check the config and reload the service; they differ in default commands only.
 // kubernetes updates a tls secret with kubectl.
 package integration
@@ -40,6 +40,7 @@ type Config struct {
 	Apache     *FileOptions       `yaml:"apache"`
 	Caddy      *FileOptions       `yaml:"caddy"`
 	Traefik    *FileOptions       `yaml:"traefik"`
+	HAProxy    *HAProxyOptions    `yaml:"haproxy"`
 	Tomcat     *TomcatOptions     `yaml:"tomcat"`
 	Docker     *DockerOptions     `yaml:"docker"`
 	Kubernetes *KubernetesOptions `yaml:"kubernetes"`
@@ -47,7 +48,7 @@ type Config struct {
 
 // Types returns the names of supported integrations.
 func Types() []string {
-	return []string{"apache", "caddy", "docker", "kubernetes", "nginx", "tomcat", "traefik"}
+	return []string{"apache", "caddy", "docker", "haproxy", "kubernetes", "nginx", "tomcat", "traefik"}
 }
 
 // New makes an integration from its config.
@@ -68,6 +69,8 @@ func New(c Config) (Interface, error) {
 		return NewKubernetes(*c.Kubernetes)
 	case "tomcat":
 		return NewTomcat(*c.Tomcat)
+	case "haproxy":
+		return NewHAProxy(*c.HAProxy)
 	}
 	return newFiles(c.Type, *c.fileOptions())
 }
@@ -83,7 +86,7 @@ func (c Config) Validate() error {
 func (c Config) checkBlocks() error {
 	blocks := map[string]bool{
 		"nginx": c.Nginx != nil, "apache": c.Apache != nil, "caddy": c.Caddy != nil, "traefik": c.Traefik != nil,
-		"tomcat": c.Tomcat != nil, "docker": c.Docker != nil, "kubernetes": c.Kubernetes != nil,
+		"tomcat": c.Tomcat != nil, "docker": c.Docker != nil, "kubernetes": c.Kubernetes != nil, "haproxy": c.HAProxy != nil,
 	}
 	if !blocks[c.Type] {
 		return fmt.Errorf("integration %s: missing %s options", c.Type, c.Type)

@@ -73,6 +73,16 @@ certificates:
 #          container: web
 #          # reload_cmd: docker exec web nginx -s reload
 #
+#      - host: lb1.example.com
+#        user: deploy
+#        integration: haproxy        # one file: full chain, then the private key (bind ... ssl crt <pem_path>)
+#        haproxy:
+#          pem_path: /etc/haproxy/certs/example.com.pem
+#          owner: haproxy:haproxy
+#          sudo: true
+#          # test_cmd: haproxy -c -f /etc/haproxy/haproxy.cfg
+#          # reload_cmd: systemctl reload haproxy
+#
 #      - host: k8s-admin.example.com   # any host with kubectl and access to the cluster
 #        user: deploy
 #        integration: kubernetes     # kubernetes.io/tls secret, applied server-side
