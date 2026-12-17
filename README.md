@@ -91,6 +91,12 @@ certificates:
     dns_account: cf-client
 ```
 
+A certificate takes its dns provider and credentials in this order:
+
+1. `dns_account`: the account's provider and credentials;
+2. otherwise `dns_provider` of the certificate, with the global environment;
+3. otherwise `dns.default_provider`, with the global environment.
+
 Secrets stay in env vars, the config only names them. An account defines its provider settings completely: the global
 variables of that provider are not used for its certificates, so a global token never mixes with an account's key
 (`lego-cli` removes the variables `lego dnshelp` lists for the provider from the environment of lego, `lego-lib` clears
