@@ -110,7 +110,9 @@ Empty boolean env vars count as unset (`boolEnvs` in main.go): go-flags would tu
 (feature, fix, behavior or config change) gets an entry under `## [Unreleased]` in the same commit, in the
 `Added` / `Changed` / `Fixed` / `Removed` sections, written for the operator: what changed and why it matters. A release
 moves `[Unreleased]` into `## [X.Y.Z] - YYYY-MM-DD`, updates the compare links at the bottom and is tagged `vX.Y.Z`;
-the binary takes its version from the tag (`git describe` in the Makefile, `-X main.revision`).
+the binary takes its version from the tag (`git describe` in the Makefile, `-X main.revision`). Pushing the tag runs
+`.github/workflows/release.yml`: binaries for linux/darwin amd64/arm64, `checksums.txt`, notes from the version's
+CHANGELOG section (`.github/scripts/release-notes.sh`), so the CHANGELOG section must exist before tagging.
 
 ## Build, lint and test
 

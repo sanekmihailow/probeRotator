@@ -1,0 +1,65 @@
+name: release
+
+# a pushed v* tag makes a github release: binaries for linux and macos, checksums, and the notes
+# of that version from CHANGELOG.md. run it by hand for a tag pushed before this workflow existed.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "tag to release, e.g. v0.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: release notes from CHANGELOG.md
+        run: |
+          ./.github/scripts/release-notes.sh "$TAG" > notes.md
+          if [ ! -s notes.md ]; then
+            echo "no section for $TAG in CHANGELOG.md" >&2
+            exit 1
+          fi
+
+      - name: build
+        run: |
+          rev="$TAG-$(git rev-parse --short=7 HEAD)"
+          mkdir dist
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            os=${target%/*}; arch=${target#*/}
+            name="proberotator_${TAG}_${os}_${arch}"
+            mkdir "dist/$name"
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.revision=$rev" \
+              -o "dist/$name/proberotator" ./cmd/proberotator
+            cp LICENSE README.md README.ru.md CHANGELOG.md "dist/$name/"
+            tar -C dist -czf "dist/$name.tar.gz" "$name"
+          done
+          (cd dist && sha256sum -- *.tar.gz > checksums.txt)
+          cat dist/checksums.txt
+
+      - name: github release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.tar.gz dist/checksums.txt --clobber
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" dist/*.tar.gz dist/checksums.txt --verify-tag --title "$TAG" --notes-file notes.md
+          fi

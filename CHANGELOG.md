@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Release workflow (`.github/workflows/release.yml`): a pushed `v*` tag makes a github release with `proberotator`
+  binaries for linux and macos (amd64, arm64) in tar.gz archives with LICENSE, both READMEs and CHANGELOG,
+  `checksums.txt` and the notes of that version taken from CHANGELOG.md; a tag without a CHANGELOG section fails the
+  release. Run it by hand with a tag for releases tagged before the workflow existed.
+
 ## [0.1.0] - 2026-12-17
 
 The first version: blackbox_exporter tells how many days a served certificate has left, lego issues a new one over
