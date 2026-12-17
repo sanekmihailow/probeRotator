@@ -101,3 +101,83 @@ func secretFingerprint(ctx context.Context, t *testing.T, ex containerExecutor) 
 	require.NoError(t, err)
 	return fp
 }
+
+// TestKubernetesAPI_DeployK3s runs the in-cluster client against k3s as a service account
+// limited by a role to the one secret and the one deployment. A server-side apply that
+// creates the secret needs create besides patch; create can't be limited by name, so with a
+// pre-created secret the create rule can be dropped.
+func TestKubernetesAPI_DeployK3s(t *testing.T) {
+	if testing.Short() {
+		t.Skip("container test")
+	}
+	ctx := t.Context()
+	k3s, err := testcontainers.Run(ctx, "rancher/k3s:v1.31.4-k3s1",
+		testcontainers.WithCmd("server", "--disable=traefik,metrics-server,servicelb"),
+		testcontainers.WithHostConfigModifier(func(hc *container.HostConfig) { hc.Privileged = true }),
+		testcontainers.WithExposedPorts("6443/tcp"),
+		testcontainers.WithWaitStrategy(wait.ForExec([]string{"kubectl", "get", "serviceaccount", "default"}).
+			WithStartupTimeout(3*time.Minute).WithPollInterval(2*time.Second)),
+	)
+	testcontainers.CleanupContainer(t, k3s)
+	require.NoError(t, err)
+	ex := containerExecutor{c: k3s}
+	role := `apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: proberotator, namespace: web}
+rules:
+  - {apiGroups: [""], resources: [secrets], resourceNames: [web-tls], verbs: [get, patch]}
+  - {apiGroups: [""], resources: [secrets], verbs: [create]}
+  - {apiGroups: [apps], resources: [deployments], resourceNames: [web], verbs: [get, patch]}
+`
+	require.NoError(t, ex.WriteFile(ctx, "/tmp/role.yml", []byte(role), 0o644))
+	_, err = ex.Run(ctx, "kubectl create namespace web && kubectl -n web create deployment web --image=pause --replicas=0 && "+
+		"kubectl -n web create serviceaccount proberotator && kubectl apply -f /tmp/role.yml && "+
+		"kubectl -n web create rolebinding proberotator --role=proberotator --serviceaccount=web:proberotator")
+	require.NoError(t, err)
+	token, err := ex.Run(ctx, "kubectl -n web create token proberotator --duration=1h")
+	require.NoError(t, err)
+	ca, err := ex.Run(ctx, "cat /var/lib/rancher/k3s/server/tls/server-ca.crt")
+	require.NoError(t, err)
+	saDir := t.TempDir()
+	require.NoError(t, os.WriteFile(saDir+"/token", []byte(token), 0o600))
+	require.NoError(t, os.WriteFile(saDir+"/ca.crt", []byte(ca), 0o600))
+	require.NoError(t, os.WriteFile(saDir+"/namespace", []byte("web"), 0o600))
+	server, err := k3s.PortEndpoint(ctx, "6443/tcp", "https")
+	require.NoError(t, err)
+
+	k, err := NewKubernetesAPI(KubernetesOptions{Secret: "web-tls", Restart: []string{"deployment/web"}, InCluster: true})
+	require.NoError(t, err)
+	k.saDir, k.server = saDir, server
+
+	first := testBundle(t)
+	changed, err := k.Deploy(ctx, nil, first)
+	require.NoError(t, err, "the secret is created by a server-side apply")
+	assert.True(t, changed)
+	assert.Equal(t, first.Fingerprint, secretFingerprint(ctx, t, ex))
+
+	changed, err = k.Deploy(ctx, nil, first)
+	require.NoError(t, err)
+	assert.False(t, changed)
+
+	second := testBundle(t)
+	changed, err = k.Deploy(ctx, nil, second)
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Equal(t, second.Fingerprint, secretFingerprint(ctx, t, ex))
+
+	out, err := ex.Run(ctx, "kubectl -n web get secret web-tls -o jsonpath='{.type} {.metadata.annotations}'")
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(out, "kubernetes.io/tls"), out)
+	assert.NotContains(t, out, "last-applied-configuration")
+	out, err = ex.Run(ctx, `kubectl -n web get deployment web -o jsonpath='{.spec.template.metadata.annotations}'`)
+	require.NoError(t, err)
+	assert.Contains(t, out, "kubectl.kubernetes.io/restartedAt")
+
+	t.Run("the role limits the agent to its secret", func(t *testing.T) {
+		other, err := NewKubernetesAPI(KubernetesOptions{Secret: "someone-elses-tls", InCluster: true})
+		require.NoError(t, err)
+		other.saDir, other.server = saDir, server
+		_, err = other.Deploy(ctx, nil, testBundle(t))
+		require.ErrorContains(t, err, `403 secrets "someone-elses-tls" is forbidden`, "create alone doesn't allow an apply")
+	})
+}

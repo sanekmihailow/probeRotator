@@ -66,6 +66,9 @@ func New(c Config) (Interface, error) {
 	case "docker":
 		return NewDocker(*c.Docker)
 	case "kubernetes":
+		if c.Kubernetes.InCluster {
+			return NewKubernetesAPI(*c.Kubernetes)
+		}
 		return NewKubernetes(*c.Kubernetes)
 	case "tomcat":
 		return NewTomcat(*c.Tomcat)

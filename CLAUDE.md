@@ -30,7 +30,8 @@ pkg/bundle/            Bundle (cert, key, not_after, fingerprint), Leaf, DaysLef
 pkg/executor/          Interface; Local (agent) and Remote (ssh + sftp, known_hosts required unless explicitly disabled)
 pkg/integration/       Interface{Deploy}; Executor consumer interface + mocks/; files.go: one file installer, presets per
                        service (filePresets); tomcat.go + keystore.go: pem and/or pkcs12 / pkcs12-legacy / jks built
-                       in go (go-pkcs12, keystore-go); kubernetes.go: secret via kubectl, server-side apply
+                       in go (go-pkcs12, keystore-go); kubernetes.go: secret via kubectl, server-side apply;
+                       kubernetes_api.go: in_cluster for an agent pod, plain https to the api with the service account
 pkg/probe/             Blackbox (/probe, text format) and Prometheus (/api/v1/query); retries via repeater, ErrNoExpiry is final
 pkg/store/             <dir>/certs/<name>/{fullchain,chain,key}.pem + meta.json (written last, holds fingerprint and pending targets), flock
 pkg/acme/              CLI (runs `lego run ...`, reads <path>/certificates/<name>.{crt,key,issuer.crt}, checks version and
@@ -42,7 +43,8 @@ pkg/metrics/           tiny registry rendering the prometheus text format
 pkg/rotator/           one cycle per certificate; consumer interfaces Prober, Issuer, Deployer, Store + mocks/
 internal/sshtest/      openssh-server container with a sudo user, key and known_hosts, for tests
 internal/pebbletest/   pebble + challtestsrv containers, for tests
-deployments/           blackbox.yml (tls_expiry module), config/agent/env examples (loaded by a test), systemd units
+deployments/           blackbox.yml (tls_expiry module), config/agent/env examples (loaded by a test), systemd units,
+                       kubernetes/agent.yaml (agent pod with minimal rbac, its agent.yml is loaded by a test)
 ```
 
 Commands: `validate` (config summary, dns provider credentials), `check` (probe, print days left and the decision,
@@ -82,6 +84,9 @@ CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary,
   rejects a keystore file shared without merge or with a duplicate alias (per host for ssh, per agent config)
 - tomcat keystores: idempotency reads the keystore back with its password; the password env is read where the deploy
   runs (rotator for ssh targets, agent for agent targets); keytool test checks the files with real java
+- kubernetes in_cluster: no client-go; token re-read on every deploy (projected tokens rotate); rbac get+patch by
+  resourceNames, create only for the first creation (an apply that creates needs patch and create, create can't be
+  limited by name) — verified on k3s; rejected for ssh targets by config validation
 - kubernetes secrets are applied with `--server-side`: client-side apply copies the private key into the
   last-applied-configuration annotation
 - yaml holds structured data only (probe, acme, dns, certificates); scalar runtime settings are flags with env vars
@@ -101,7 +106,7 @@ Run the last line (completion sequence) before considering any change done.
 
 ## Code style
 
-- imports: stdlib, blank line, third party, blank line, project packages
+- imports: stdlib, blank line, third party, blank line, project packages (`goimports -local github.com/sanekmihailow/proberotator`)
 - errors: return, never panic; wrap with `fmt.Errorf("failed to ...: %w", err)`; check right away, return early
 - no `else if`, avoid `else` and nesting deeper than two levels; use `switch` instead of if-else chains
 - functions around 50-60 lines, files under 500, lines under 130

@@ -15,11 +15,12 @@ import (
 
 // KubernetesOptions describes a tls secret updated with kubectl on the host it runs on.
 type KubernetesOptions struct {
-	Namespace string   `yaml:"namespace"` // "default" when empty
-	Secret    string   `yaml:"secret"`    // name of the kubernetes.io/tls secret
-	Kubectl   string   `yaml:"kubectl"`   // command prefix, e.g. "kubectl --kubeconfig /etc/kube/prod.yml"; "kubectl" when empty
-	Restart   []string `yaml:"restart"`   // resources to "rollout restart" after an update, e.g. deployment/web
-	Sudo      bool     `yaml:"sudo"`      // wrap commands into "sudo -n"
+	Namespace string   `yaml:"namespace"`  // "default" when empty
+	Secret    string   `yaml:"secret"`     // name of the kubernetes.io/tls secret
+	Kubectl   string   `yaml:"kubectl"`    // command prefix, e.g. "kubectl --kubeconfig /etc/kube/prod.yml"; "kubectl" when empty
+	Restart   []string `yaml:"restart"`    // resources to "rollout restart" after an update, e.g. deployment/web
+	Sudo      bool     `yaml:"sudo"`       // wrap commands into "sudo -n"
+	InCluster bool     `yaml:"in_cluster"` // agent running as a pod: talk to the api with the service account, no kubectl
 }
 
 // Kubernetes stores the certificate in a tls secret.

@@ -89,7 +89,7 @@ proberotator доставляет сохранённый сертификат и
 | `tomcat`  | PEM-файлы для `SSLHostConfig` и/или хранилище ключей: `pkcs12`, `pkcs12-legacy` (старые JVM) или `jks`; `systemctl restart tomcat` |
 | `haproxy` | один PEM-файл с цепочкой и закрытым ключом (`bind ... ssl crt`), `haproxy -c -f /etc/haproxy/haproxy.cfg`, `systemctl reload haproxy` |
 | `docker`  | PEM-файлы в папке, примонтированной в контейнер, `docker restart <container>` |
-| `kubernetes` | Secret `kubernetes.io/tls` через `kubectl apply --server-side`, по желанию `rollout restart` |
+| `kubernetes` | Secret `kubernetes.io/tls`, по желанию `rollout restart`: через `kubectl` на хосте или `in_cluster: true` для агента в поде |
 
 `test_cmd` и `reload_cmd` заменяют команды по умолчанию, `-` отключает команду.
 
@@ -102,6 +102,18 @@ proberotator доставляет сохранённый сертификат и
   Если файла нет, он создаётся; если хранилище не открывается, оно не трогается, а деплой завершается ошибкой;
 - `keystore_mode: replace` (единственный режим `pkcs12`): файл заменяется хранилищем только с этим сертификатом. Примеры в
 [deployments/config.example.yml](deployments/config.example.yml).
+
+### Kubernetes
+
+- **агент в кластере** (рекомендуется): агент запускается подом ([deployments/kubernetes/agent.yaml](deployments/kubernetes/agent.yaml))
+  с `kubernetes.in_cluster: true` и обращается к API-серверу со своим ServiceAccount: без kubectl, без ssh, без хоста
+  вне кластера. Role в каждом namespace разрешает ему только `get` и `patch` нужных Secret по имени; `create` нужен
+  лишь для первого создания отсутствующего Secret, и его можно убрать, если Secret создан заранее;
+- **kubectl на хосте**: по ssh или агентом на хосте с `kubectl` и kubeconfig, см. `kubectl` в настройках.
+
+В обоих случаях Secret применяется server-side, поэтому закрытый ключ не попадает в аннотацию
+`last-applied-configuration`. Ingress-контроллеры сами подхватывают изменения Secret; `restart` нужен приложениям,
+которые читают сертификат при старте.
 
 ## Метрики
 

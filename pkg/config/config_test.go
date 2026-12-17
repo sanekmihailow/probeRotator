@@ -1,10 +1,15 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+
+	"github.com/sanekmihailow/proberotator/pkg/integration"
 )
 
 func TestLoad(t *testing.T) {
@@ -122,4 +127,39 @@ func TestLoad_SharedKeystores(t *testing.T) {
 
 	_, err = LoadAgent("testdata/agent_keystore_conflict.yml")
 	require.ErrorContains(t, err, "keystore /opt/tomcat/conf/keys.p12 is shared by site-a, site-b")
+}
+
+func TestLoadAgent_KubernetesManifest(t *testing.T) {
+	f, err := os.Open("../../deployments/kubernetes/agent.yaml")
+	require.NoError(t, err)
+	defer f.Close()
+	dec := yaml.NewDecoder(f)
+	var agentYML string
+	for {
+		var doc struct {
+			Kind string            `yaml:"kind"`
+			Data map[string]string `yaml:"data"`
+		}
+		if err := dec.Decode(&doc); err != nil {
+			break
+		}
+		if doc.Kind == "ConfigMap" {
+			agentYML = doc.Data["agent.yml"]
+		}
+	}
+	require.NotEmpty(t, agentYML, "deployments/kubernetes/agent.yaml must have the agent.yml ConfigMap")
+	path := filepath.Join(t.TempDir(), "agent.yml")
+	require.NoError(t, os.WriteFile(path, []byte(agentYML), 0o600))
+	a, err := LoadAgent(path)
+	require.NoError(t, err, "agent.yml in the kubernetes manifest must stay valid")
+	require.Len(t, a.Certificates, 1)
+	assert.True(t, a.Certificates[0].Kubernetes.InCluster)
+}
+
+func TestLoad_InClusterIsNotForSSH(t *testing.T) {
+	c, err := Load("testdata/config.yml")
+	require.NoError(t, err)
+	c.Certificates[1].Targets[0].Config = integration.Config{Type: "kubernetes",
+		Kubernetes: &integration.KubernetesOptions{Secret: "s", InCluster: true}}
+	require.ErrorContains(t, c.Validate(), "kubernetes in_cluster is for an agent running in the cluster, not for ssh")
 }

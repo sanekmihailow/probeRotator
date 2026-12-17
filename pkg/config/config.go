@@ -269,6 +269,9 @@ func (t Target) validate(where string) error {
 		if err := t.Validate(); err != nil { // integration config of the target
 			errs = append(errs, fmt.Errorf("%s: %w", where, err))
 		}
+		if t.Kubernetes != nil && t.Kubernetes.InCluster {
+			errs = append(errs, fmt.Errorf("%s: kubernetes in_cluster is for an agent running in the cluster, not for ssh", where))
+		}
 		return errors.Join(errs...)
 	case TransportAgent:
 		if t.AgentID == "" || t.TokenEnv == "" {

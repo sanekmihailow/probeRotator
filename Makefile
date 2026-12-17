@@ -26,7 +26,7 @@ generate:
 
 fmt:
 	gofmt -s -w $(shell find . -type f -name "*.go" -not -path "./vendor/*")
-	goimports -w $(shell find . -type f -name "*.go" -not -path "./vendor/*")
+	goimports -local github.com/sanekmihailow/proberotator -w $(shell find . -type f -name "*.go" -not -path "./vendor/*")
 
 docker:
 	docker build --build-arg REVISION=$(REV) -t proberotator:$(REV) .

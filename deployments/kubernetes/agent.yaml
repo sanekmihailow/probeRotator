@@ -1,0 +1,124 @@
+# proberotator agent inside a cluster: pulls certificates from the daemon and writes them to
+# kubernetes.io/tls secrets through the api with its own service account. No kubectl, no ssh.
+#
+# The agent runs in the "proberotator" namespace; each namespace with secrets to update gets a
+# Role limited to those secrets by name, bound to the agent's service account.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: proberotator
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: proberotator-agent
+  namespace: proberotator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: proberotator-agent
+  namespace: web                         # the namespace of the secrets
+rules:
+  # update only these secrets
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [example-com-tls]
+    verbs: [get, patch]
+  # first creation of a missing secret; create can't be limited by name, drop this rule
+  # when the secret is created beforehand
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  # "restart" in agent.yml: rollout restart of workloads that read the certificate at start
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [web]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: proberotator-agent
+  namespace: web
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: proberotator-agent
+subjects:
+  - kind: ServiceAccount
+    name: proberotator-agent
+    namespace: proberotator
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: proberotator-agent
+  namespace: proberotator
+data:
+  agent.yml: |
+    certificates:
+      - name: example                    # certificates[].name on the rotator
+        integration: kubernetes
+        kubernetes:
+          in_cluster: true
+          namespace: web                 # the pod's own namespace when empty
+          secret: example-com-tls
+          # restart: [deployment/web]    # ingress controllers pick up secret changes by themselves
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: proberotator-agent
+  namespace: proberotator
+type: Opaque
+stringData:
+  token: change-me-to-the-agent-token    # token_env of this agent's targets on the rotator
+  api-ca.crt: |
+    -----BEGIN CERTIFICATE-----
+    ca of the rotator api (--tls-cert of the daemon), drop api-ca.crt for a public ca
+    -----END CERTIFICATE-----
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: proberotator-agent
+  namespace: proberotator
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: proberotator-agent}
+  template:
+    metadata:
+      labels: {app: proberotator-agent}
+    spec:
+      serviceAccountName: proberotator-agent
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: agent
+          image: proberotator:latest           # the image built from this repository
+          args: [agent]
+          env:
+            - {name: PROBEROTATOR_AGENT_CONFIG, value: /etc/proberotator/agent.yml}
+            - {name: PROBEROTATOR_SERVER, value: "https://rotator.example.com:8443"}
+            - {name: PROBEROTATOR_AGENT_CA_CERT, value: /etc/proberotator/secret/api-ca.crt}
+            - name: PROBEROTATOR_AGENT_TOKEN
+              valueFrom: {secretKeyRef: {name: proberotator-agent, key: token}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/proberotator/agent.yml, subPath: agent.yml, readOnly: true}
+            - {name: secret, mountPath: /etc/proberotator/secret, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: proberotator-agent}
+        - name: secret
+          secret: {secretName: proberotator-agent}

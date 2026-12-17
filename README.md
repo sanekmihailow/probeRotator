@@ -88,7 +88,7 @@ Provider credentials are environment variables named as in lego: `lego dnshelp -
 | `tomcat`  | pem files for `SSLHostConfig` and/or a keystore: `pkcs12`, `pkcs12-legacy` (old JVMs) or `jks`; `systemctl restart tomcat` |
 | `haproxy` | one pem file with the full chain and the private key (`bind ... ssl crt`), `haproxy -c -f /etc/haproxy/haproxy.cfg`, `systemctl reload haproxy` |
 | `docker`  | pem files in a dir mounted into the container, `docker restart <container>` |
-| `kubernetes` | `kubernetes.io/tls` secret via `kubectl apply --server-side`, optional `rollout restart` |
+| `kubernetes` | `kubernetes.io/tls` secret, optional `rollout restart`: through `kubectl` on a host, or `in_cluster: true` for an agent running as a pod |
 
 `test_cmd` and `reload_cmd` override the defaults, `-` turns a command off.
 
@@ -101,6 +101,17 @@ var named in `keystore_password_env`:
   aliases. A missing keystore is created; one that doesn't open is left untouched and the deploy fails;
 - `keystore_mode: replace` (the only mode of `pkcs12`): a keystore with this certificate only replaces the file. Examples are in
 [deployments/config.example.yml](deployments/config.example.yml).
+
+### Kubernetes
+
+- **agent in the cluster** (recommended): the agent runs as a pod ([deployments/kubernetes/agent.yaml](deployments/kubernetes/agent.yaml))
+  with `kubernetes.in_cluster: true` and talks to the API server with its service account: no kubectl, no ssh, no host
+  outside the cluster. A Role per namespace limits it to `get` and `patch` of the named secrets; `create` is needed only
+  for the first creation of a missing secret and can be dropped when the secret exists beforehand;
+- **kubectl on a host**: over ssh or by an agent on a host with `kubectl` and a kubeconfig, see `kubectl` in the options.
+
+Both apply the secret server-side, so the private key never lands in the `last-applied-configuration` annotation.
+Ingress controllers pick up secret changes by themselves; `restart` is for workloads that read the certificate at start.
 
 ## Metrics
 
