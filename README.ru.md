@@ -118,6 +118,73 @@ proberotator доставляет сохранённый сертификат и
 `last-applied-configuration`. Ingress-контроллеры сами подхватывают изменения Secret; `restart` нужен приложениям,
 которые читают сертификат при старте.
 
+
+#### Роли для namespace
+
+Агент работает в namespace `proberotator` с ServiceAccount `proberotator-agent`
+([deployments/kubernetes/agent.yaml](deployments/kubernetes/agent.yaml) создаёт их и роль для `web`). Каждому другому
+namespace, где нужно обновлять Secret, нужны свои Role и RoleBinding; пример для Secret `shop-example-com-tls` в `shop`:
+
+```sh
+kubectl apply -f - <<'EOF'
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: proberotator-agent
+  namespace: shop
+rules:
+  # читать и обновлять только перечисленные Secret
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [shop-example-com-tls]
+    verbs: [get, patch]
+  # первое создание отсутствующего Secret, по имени не ограничивается; уберите, если Secret уже есть
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  # только если в agent.yml задан restart
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [shop]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: proberotator-agent
+  namespace: shop
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: proberotator-agent
+subjects:
+  - kind: ServiceAccount
+    name: proberotator-agent
+    namespace: proberotator
+EOF
+```
+
+Проверить, что агенту разрешено:
+
+```sh
+SA=system:serviceaccount:proberotator:proberotator-agent
+kubectl auth can-i patch secrets/shop-example-com-tls -n shop --as=$SA   # yes
+kubectl auth can-i patch secrets/other-tls -n shop --as=$SA              # no
+kubectl auth can-i patch deployments/shop -n shop --as=$SA               # yes, только с правилом для restart
+```
+
+Чтобы обойтись без правила `create`, создайте Secret один раз с любым сертификатом, агент его заменит:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=placeholder \
+  -keyout /tmp/tls.key -out /tmp/tls.crt
+kubectl -n shop create secret tls shop-example-com-tls --cert=/tmp/tls.crt --key=/tmp/tls.key
+rm /tmp/tls.key /tmp/tls.crt
+```
+
+Затем добавьте сертификат в `agent.yml` из ConfigMap (`namespace: shop`, `secret: shop-example-com-tls`), а на
+rotator — цель `transport: agent` с `agent_id` и `token_env` этого агента.
+
 ## Метрики
 
 `daemon` отдаёт на `/metrics`: `proberotator_cert_days_left`, `proberotator_cert_threshold_days`,

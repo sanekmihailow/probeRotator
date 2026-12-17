@@ -116,6 +116,73 @@ var named in `keystore_password_env`:
 Both apply the secret server-side, so the private key never lands in the `last-applied-configuration` annotation.
 Ingress controllers pick up secret changes by themselves; `restart` is for workloads that read the certificate at start.
 
+
+#### Roles for a namespace
+
+The agent runs in the `proberotator` namespace with the `proberotator-agent` service account
+([deployments/kubernetes/agent.yaml](deployments/kubernetes/agent.yaml) creates them and the role for `web`). Every other
+namespace with secrets to update gets its own Role and RoleBinding, here for the `shop-example-com-tls` secret in `shop`:
+
+```sh
+kubectl apply -f - <<'EOF'
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: proberotator-agent
+  namespace: shop
+rules:
+  # read and update only the named secrets
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [shop-example-com-tls]
+    verbs: [get, patch]
+  # first creation of a missing secret, can't be limited by name; drop it when the secret exists
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  # only with "restart" in agent.yml
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [shop]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: proberotator-agent
+  namespace: shop
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: proberotator-agent
+subjects:
+  - kind: ServiceAccount
+    name: proberotator-agent
+    namespace: proberotator
+EOF
+```
+
+Check what the agent may do:
+
+```sh
+SA=system:serviceaccount:proberotator:proberotator-agent
+kubectl auth can-i patch secrets/shop-example-com-tls -n shop --as=$SA   # yes
+kubectl auth can-i patch secrets/other-tls -n shop --as=$SA              # no
+kubectl auth can-i patch deployments/shop -n shop --as=$SA               # yes, only with the restart rule
+```
+
+To go without the `create` rule, create the secret once with any certificate, the agent replaces it:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=placeholder \
+  -keyout /tmp/tls.key -out /tmp/tls.crt
+kubectl -n shop create secret tls shop-example-com-tls --cert=/tmp/tls.crt --key=/tmp/tls.key
+rm /tmp/tls.key /tmp/tls.crt
+```
+
+Then add the certificate to `agent.yml` in the ConfigMap (`namespace: shop`, `secret: shop-example-com-tls`) and a
+target `transport: agent` with the agent's `agent_id` and `token_env` on the rotator.
+
 ## Metrics
 
 `daemon` serves on `/metrics`: `proberotator_cert_days_left`, `proberotator_cert_threshold_days`,
