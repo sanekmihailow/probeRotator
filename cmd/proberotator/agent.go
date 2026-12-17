@@ -40,6 +40,8 @@ func (c *agentCmd) run(ctx context.Context) error {
 	if u.Scheme == "http" {
 		log.Printf("[WARN] %s is plain http, private keys travel unencrypted", c.Server)
 	}
+	log.Printf("[DEBUG] agent: server %s, config %s, ca %q, interval %s, once %v, token set %v",
+		c.Server, c.Config, c.CACert, c.Interval, c.Once, c.Token != "")
 	conf, err := config.LoadAgent(c.Config)
 	if err != nil {
 		return err

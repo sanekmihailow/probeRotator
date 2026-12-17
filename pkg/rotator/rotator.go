@@ -103,6 +103,15 @@ func (r *Rotator) process(ctx context.Context, cert config.Certificate) Result {
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		log.Printf("[WARN] %s: stored certificate ignored: %v", cert.Name, err)
 	}
+	switch {
+	case hasStored:
+		log.Printf("[DEBUG] %s: stored certificate %.12s valid until %s, pending %v", cert.Name, stored.Fingerprint,
+			stored.NotAfter.Format(time.DateOnly), meta.Pending)
+	case err == nil:
+		log.Printf("[DEBUG] %s: stored certificate is for %v, not %v, ignored", cert.Name, meta.Domains, cert.Domains)
+	default:
+		log.Printf("[DEBUG] %s: no stored certificate", cert.Name)
+	}
 
 	// finish deploys of an already issued certificate first, it is never reissued for that
 	if hasStored && len(meta.Pending) > 0 && !r.DryRun {
@@ -199,6 +208,7 @@ func (r *Rotator) probe(ctx context.Context, cert config.Certificate) (time.Time
 		if err != nil {
 			return time.Time{}, fmt.Errorf("failed to probe %s, not renewing blindly: %w", target, err)
 		}
+		log.Printf("[DEBUG] %s: %s serves a certificate valid until %s", cert.Name, target, notAfter.Format(time.RFC3339))
 		if earliest.IsZero() || notAfter.Before(earliest) {
 			earliest = notAfter
 		}

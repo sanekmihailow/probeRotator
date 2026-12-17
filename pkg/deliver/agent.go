@@ -95,6 +95,7 @@ func (a *Agent) fetch(ctx context.Context, name string) (bundle.Bundle, bool, er
 		return bundle.Bundle{}, false, fmt.Errorf("failed to fetch from %s: %w", a.Server, err)
 	}
 	defer resp.Body.Close()
+	log.Printf("[DEBUG] %s: GET %s, if-none-match %q: %d", name, url, req.Header.Get("If-None-Match"), resp.StatusCode)
 
 	switch resp.StatusCode {
 	case http.StatusOK:

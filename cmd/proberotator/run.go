@@ -39,6 +39,8 @@ func (c *runCmd) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	log.Printf("[DEBUG] run: config %s, storage %s, issuer %s, lego %s, renew before %d days, dry-run %v, force %v",
+		c.Config, c.Storage, c.Issuer, c.Lego, c.RenewBeforeDays, c.DryRun, c.Force)
 	issuer, check := c.newIssuer(conf, c.Storage)
 	if err := checkProviders(ctx, check, certs, conf.DNS); err != nil {
 		return err

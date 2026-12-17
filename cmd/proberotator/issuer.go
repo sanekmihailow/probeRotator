@@ -51,6 +51,7 @@ func (o issuerOpts) newIssuer(conf *config.Config, storage string) (rotator.Issu
 		KeyType:                 conf.ACME.KeyType,
 		Resolvers:               conf.DNS.Resolvers,
 		DisablePropagationCheck: conf.DNS.DisablePropagationCheck,
+		Debug:                   debug,
 	}
 	var versionErr error
 	versionChecked := false

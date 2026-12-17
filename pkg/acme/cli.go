@@ -48,6 +48,7 @@ type CLI struct {
 	KeyType                 string // ec256, ec384, rsa2048 or rsa4096
 	Resolvers               []string
 	DisablePropagationCheck bool
+	Debug                   bool // lego --log.level debug, its output is logged at debug level
 
 	Commander Commander // ExecCommander when nil
 }
@@ -72,6 +73,10 @@ func (c *CLI) Issue(ctx context.Context, req Request) (bundle.Bundle, error) {
 	for _, d := range req.Domains {
 		args = append(args, "--domains", d)
 	}
+	if c.Debug {
+		args = append([]string{"--log.level", "debug"}, args...) // a global option goes before the command
+	}
+	log.Printf("[DEBUG] %s %s", c.binary(), strings.Join(args, " "))
 
 	log.Printf("[INFO] issuing certificate %s for %s via lego %s", req.Name, strings.Join(req.Domains, ","), req.Provider)
 	out, err := c.commander().Run(ctx, c.binary(), args...)

@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	log "github.com/go-pkgz/lgr"
 )
 
 // blackbox metrics used by the prober
@@ -58,6 +60,8 @@ func (b *Blackbox) NotAfter(ctx context.Context, target string) (time.Time, erro
 				"(server down, or the certificate fails verification: use a module with insecure_skip_verify)",
 				ErrNoExpiry, target, b.Module, metricSuccess, metrics[metricSuccess], metricExpiry)
 		}
+		log.Printf("[DEBUG] blackbox %s module %s: %s=%v %s=%v", target, b.Module, metricSuccess, metrics[metricSuccess],
+			metricExpiry, expiry)
 		notAfter, err = unixTime(expiry)
 		return err
 	})

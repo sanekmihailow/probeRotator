@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	log "github.com/go-pkgz/lgr"
 )
 
 // DefaultPromQuery selects the earliest expiry of a target scraped through blackbox_exporter,
@@ -56,6 +58,7 @@ func (p *Prometheus) NotAfter(ctx context.Context, target string) (time.Time, er
 		if err != nil {
 			return fmt.Errorf("prometheus query %q: %w", query, err)
 		}
+		log.Printf("[DEBUG] prometheus query %q: %v", query, expiry)
 		notAfter, err = unixTime(expiry)
 		return err
 	})

@@ -189,6 +189,27 @@ target `transport: agent` with the agent's `agent_id` and `token_env` on the rot
 `proberotator_cert_ok`, `proberotator_cert_pending_targets`, `proberotator_issues_total`,
 `proberotator_deploys_total`, `proberotator_last_cycle_success`, `proberotator_last_cycle_timestamp_seconds`.
 
+## Troubleshooting
+
+`--debug` (or `PROBEROTATOR_DEBUG=true`) adds debug logs, before or after the command:
+
+```sh
+proberotator run --dry-run --debug     # what blackbox answered, what is stored, what would be done
+proberotator run --debug --cert example
+proberotator agent --once --debug      # on a target host
+```
+
+With `--debug` the log shows:
+
+- the effective settings of the command, without tokens and passwords;
+- what blackbox or prometheus answered for every probe target, the stored certificate and its pending targets;
+- the lego command line and lego's own debug output (`--log.level debug` is passed to the binary);
+- every command run on a host over ssh or locally, every file written over sftp (path, size, mode);
+- agent requests to the daemon with the answer: 200, 304 (not changed), 401 (wrong token), 404 (not issued yet);
+- kubernetes api calls of the in-cluster agent with their status codes.
+
+Private keys and tokens never reach the log: keys travel over sftp or in request bodies, not in command lines.
+
 ## Development
 
 ```sh

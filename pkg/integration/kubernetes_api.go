@@ -192,6 +192,7 @@ func (c *kubeClient) do(ctx context.Context, method, path, contentType string, b
 		return nil, fmt.Errorf("kubernetes api %s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
+	log.Printf("[DEBUG] kubernetes api %s %s: %d", method, strings.SplitN(path, "?", 2)[0], resp.StatusCode)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read kubernetes api response: %w", err)

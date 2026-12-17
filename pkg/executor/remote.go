@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	log "github.com/go-pkgz/lgr"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -29,6 +30,7 @@ type RemoteParams struct {
 
 // Remote runs commands on a remote host over ssh and writes files over sftp. Not thread-safe.
 type Remote struct {
+	addr   string
 	client *ssh.Client
 	sftp   *sftp.Client
 }
@@ -71,7 +73,8 @@ func Connect(ctx context.Context, p RemoteParams) (*Remote, error) {
 		_ = client.Close()
 		return nil, fmt.Errorf("failed to start sftp on %s: %w", addr, err)
 	}
-	return &Remote{client: client, sftp: sc}, nil
+	log.Printf("[DEBUG] ssh: connected to %s as %s", addr, p.User)
+	return &Remote{addr: addr, client: client, sftp: sc}, nil
 }
 
 // Run executes cmd in a new ssh session. On ctx cancellation it signals the command, closes
@@ -82,6 +85,7 @@ func (r *Remote) Run(ctx context.Context, cmd string) (string, error) {
 		return "", fmt.Errorf("failed to open ssh session: %w", err)
 	}
 	defer sess.Close()
+	log.Printf("[DEBUG] ssh %s: %s", r.addr, cmd)
 
 	type result struct {
 		out []byte
@@ -108,6 +112,7 @@ func (r *Remote) Run(ctx context.Context, cmd string) (string, error) {
 
 // WriteFile writes data to path over sftp, setting mode before any data is written.
 func (r *Remote) WriteFile(_ context.Context, path string, data []byte, mode os.FileMode) error {
+	log.Printf("[DEBUG] sftp %s: write %s, %d bytes, mode %o", r.addr, path, len(data), mode)
 	f, err := r.sftp.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
 	if err != nil {
 		return fmt.Errorf("failed to open %s over sftp: %w", path, err)

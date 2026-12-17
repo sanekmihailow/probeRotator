@@ -35,6 +35,8 @@ func (c *daemonCmd) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	log.Printf("[DEBUG] daemon: config %s, storage %s, issuer %s, lego %s, renew before %d days, interval %s, listen %s, tls %v",
+		c.Config, c.Storage, c.Issuer, c.Lego, c.RenewBeforeDays, c.Interval, c.Listen, c.TLSCert != "")
 	issuer, check := c.newIssuer(conf, c.Storage)
 	if err := checkProviders(ctx, check, conf.Certificates, conf.DNS); err != nil {
 		return err

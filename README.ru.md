@@ -191,6 +191,27 @@ rotator — цель `transport: agent` с `agent_id` и `token_env` этого 
 `proberotator_cert_ok`, `proberotator_cert_pending_targets`, `proberotator_issues_total`,
 `proberotator_deploys_total`, `proberotator_last_cycle_success`, `proberotator_last_cycle_timestamp_seconds`.
 
+## Диагностика
+
+`--debug` (или `PROBEROTATOR_DEBUG=true`) включает отладочные логи; флаг можно ставить до или после команды:
+
+```sh
+proberotator run --dry-run --debug     # что ответил blackbox, что лежит в хранилище, что будет сделано
+proberotator run --debug --cert example
+proberotator agent --once --debug      # на целевом сервере
+```
+
+С `--debug` в логе видно:
+
+- итоговые настройки команды, без токенов и паролей;
+- что blackbox или prometheus ответил по каждой цели, сохранённый сертификат и хосты, куда он ещё не доставлен;
+- командную строку lego и его собственный отладочный вывод (бинарнику передаётся `--log.level debug`);
+- каждую команду, выполненную на хосте по ssh или локально, и каждый файл, записанный по sftp (путь, размер, права);
+- запросы агентов к daemon с ответом: 200, 304 (не изменился), 401 (неверный токен), 404 (ещё не выпущен);
+- запросы агента в кластере к API kubernetes с кодами ответа.
+
+Закрытые ключи и токены в лог не попадают: ключи передаются по sftp или в теле запроса, а не в командной строке.
+
 ## Разработка
 
 ```sh

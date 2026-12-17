@@ -132,6 +132,7 @@ func (s *Server) getCert(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	agent, ok := s.authorize(name, r.Header.Get("Authorization"))
 	if !ok {
+		log.Printf("[DEBUG] %s: unauthorized request from %s, no agent of this certificate has the token", name, r.RemoteAddr)
 		// the same answer for an unknown certificate, so tokens can't be used to probe names
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -151,6 +152,7 @@ func (s *Server) getCert(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Header.Get("If-None-Match") == etag {
+		log.Printf("[DEBUG] %s: agent %s already has fingerprint %s", name, agent, shortFP(b.Fingerprint))
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}

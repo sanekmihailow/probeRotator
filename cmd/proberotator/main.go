@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	log "github.com/go-pkgz/lgr"
 	"github.com/jessevdk/go-flags"
+
+	"github.com/sanekmihailow/proberotator/pkg/acme"
 )
 
 var revision = "latest"
@@ -23,8 +26,11 @@ type options struct {
 	Daemon   daemonCmd   `command:"daemon" description:"run renewal cycles on an interval, serve /metrics and the agent api"`
 	Agent    agentCmd    `command:"agent" description:"on a target host: pull certificates from the daemon and install them"`
 
-	Dbg bool `long:"dbg" env:"DEBUG" description:"debug mode"`
+	Debug bool `long:"debug" env:"PROBEROTATOR_DEBUG" description:"debug logs: probe answers, stored state, commands on hosts, api calls, lego debug output"`
 }
+
+// debug is set from --debug, commands pass it to the parts they build, e.g. lego.
+var debug bool
 
 // configOpts is shared by commands working with the rotator config.
 type configOpts struct {
@@ -40,9 +46,8 @@ type command interface {
 func main() {
 	fmt.Printf("proberotator %s\n", revision)
 
-	var opts options
-	p := flags.NewParser(&opts, flags.PassDoubleDash|flags.HelpFlag)
-	if _, err := p.Parse(); err != nil {
+	opts, name, cmd, err := parseArgs(os.Args[1:])
+	if err != nil {
 		var flagsErr *flags.Error
 		if errors.As(err, &flagsErr) && flagsErr.Type == flags.ErrHelp {
 			fmt.Println(err)
@@ -51,8 +56,35 @@ func main() {
 		fmt.Println(err)
 		os.Exit(2)
 	}
-	setupLog(opts.Dbg)
+	debug = opts.Debug
+	setupLog(debug)
 
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if err := cmd.run(ctx); err != nil {
+		log.Printf("[ERROR] %s failed: %v", name, err)
+		cancel()
+		os.Exit(1) //nolint:gocritic // cancel is called explicitly above
+	}
+}
+
+// boolEnvs are env vars of boolean options. go-flags turns an option on when its env var is
+// set to an empty string, e.g. "PROBEROTATOR_ALLOW_PLAIN_HTTP=" in an env file; empty means unset here.
+var boolEnvs = []string{"PROBEROTATOR_DEBUG", "PROBEROTATOR_ALLOW_PLAIN_HTTP"}
+
+// parseArgs parses the command line and returns the active command. Global options such as
+// --debug are accepted before and after the command name.
+func parseArgs(args []string) (*options, string, command, error) {
+	for _, name := range boolEnvs {
+		if v, ok := os.LookupEnv(name); ok && strings.TrimSpace(v) == "" {
+			_ = os.Unsetenv(name)
+		}
+	}
+	opts := &options{}
+	p := flags.NewParser(opts, flags.PassDoubleDash|flags.HelpFlag)
+	if _, err := p.ParseArgs(args); err != nil {
+		return nil, "", nil, err
+	}
 	commands := map[string]command{
 		"validate": &opts.Validate,
 		"check":    &opts.Check,
@@ -62,19 +94,13 @@ func main() {
 	}
 	cmd, ok := commands[p.Active.Name]
 	if !ok {
-		log.Fatalf("[ERROR] unknown command %q", p.Active.Name)
+		return nil, "", nil, fmt.Errorf("unknown command %q", p.Active.Name)
 	}
-
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	if err := cmd.run(ctx); err != nil {
-		log.Printf("[ERROR] %s failed: %v", p.Active.Name, err)
-		cancel()
-		os.Exit(1) //nolint:gocritic // cancel is called explicitly above
-	}
+	return opts, p.Active.Name, cmd, nil
 }
 
 func setupLog(dbg bool) {
+	acme.SetLogLevel(dbg)
 	if dbg {
 		log.Setup(log.Debug, log.CallerFile, log.CallerFunc, log.Msec, log.LevelBraces)
 		return

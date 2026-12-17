@@ -93,6 +93,13 @@ CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary,
   last-applied-configuration annotation
 - yaml holds structured data only (probe, acme, dns, certificates); scalar runtime settings are flags with env vars
 
+### Debug logs
+
+`--debug` / `PROBEROTATOR_DEBUG` (global, before or after the command) turns on lgr debug and lego debug (`--log.level
+debug` for the binary, `acme.SetLogLevel` for the library). Add `[DEBUG]` lines where a failure needs context, never
+with secrets: keys go over sftp or in request bodies, tokens and passwords are not logged (TestDebugLogsHaveNoSecrets).
+Empty boolean env vars count as unset (`boolEnvs` in main.go): go-flags would turn the option on.
+
 ## Build, lint and test
 
 ```bash

@@ -68,6 +68,18 @@ func TestCLI_Issue(t *testing.T) {
 	assert.NotEmpty(t, b.Issuer)
 }
 
+func TestCLI_IssueDebug(t *testing.T) {
+	var gotArgs []string
+	cmd := &mocks.CommanderMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		gotArgs = args
+		return nil, errors.New("stop here")
+	}}
+	c := CLI{Path: t.TempDir(), Email: "a@b.c", Directory: "https://ca/dir", KeyType: "ec256", Debug: true, Commander: cmd}
+	_, _ = c.Issue(t.Context(), Request{Name: "example", Domains: []string{"example.com"}, Provider: "selectelv2"})
+	require.GreaterOrEqual(t, len(gotArgs), 3)
+	assert.Equal(t, []string{"--log.level", "debug", "run"}, gotArgs[:3], "the global log level goes before the command")
+}
+
 func TestCLI_IssueErrors(t *testing.T) {
 	tbl := []struct {
 		name    string
@@ -183,7 +195,7 @@ func TestCLI_IssueWithPebble(t *testing.T) {
 	t.Setenv("LEGO_CA_CERTIFICATES", pebble.CACert)
 
 	c := CLI{Binary: bin, Path: t.TempDir(), Email: "admin@example.com", Directory: pebble.Directory, KeyType: "ec256",
-		DisablePropagationCheck: true}
+		DisablePropagationCheck: true, Debug: true}
 	require.NoError(t, c.CheckVersion(t.Context()))
 	require.NoError(t, c.CheckProvider(t.Context(), "exec"))
 
