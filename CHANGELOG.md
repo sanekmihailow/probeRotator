@@ -1,0 +1,78 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-17
+
+The first version: blackbox_exporter tells how many days a served certificate has left, lego issues a new one over
+dns-01 when the threshold is reached, and proberotator delivers it to the servers only after a successful issue.
+
+### Added
+- **Renewal cycle** (`pkg/rotator`): the earliest expiry across a certificate's `probe_targets` is compared with the
+  threshold, a new certificate is issued when `days_left <= threshold` (inclusive). A probe that fails or reports no
+  expiry is an error of the cycle: nothing is issued blindly. One failing certificate doesn't stop the others.
+- **Renew threshold**: `renew_before_days` of a certificate, else `--renew-before-days` /
+  `PROBEROTATOR_RENEW_BEFORE_DAYS`, else 30 days.
+- **Probe sources** (`pkg/probe`): blackbox_exporter queried directly on `/probe`, or prometheus that scrapes it
+  (`probe.prometheus.query`, `%s` is the target). Network errors and 5xx are retried with backoff, a missing expiry is
+  final. `deployments/blackbox.yml` has the `tls_expiry` module: the stock `http_2xx` verifies certificates and reports
+  no expiry for an already expired one, so such a certificate would never be renewed.
+- **Issuing with lego v5**, two issuers selected with `--issuer` / `PROBEROTATOR_ISSUER`:
+  - `lego-cli` (default): runs the lego binary installed next to proberotator (`PROBEROTATOR_LEGO`), every lego dns
+    provider works. lego's own renewal logic is overridden with `--renew-force --no-random-sleep --force-cert-domains`,
+    the decision to issue stays with proberotator; certificates are named by `--cert.name`. The binary version (v5+)
+    and the provider credentials (`lego dnshelp`) are checked at start;
+  - `lego-lib`: lego compiled in as a fallback, with an explicit provider list (cloudflare, selectel, selectelv2,
+    exec): lego's registry of all providers pulls ~230 modules.
+- **DNS accounts**: `dns.accounts` with a provider and its own credentials, a certificate points to one with
+  `dns_account`, for domains in other Selectel or Cloudflare accounts. Secrets stay in env vars (`env` names them),
+  plain values go to `vars`; an account replaces the provider's global variables completely. Order: `dns_account`,
+  else `dns_provider`, else `dns.default_provider`.
+- **Certificate store** (`pkg/store`): full chain, chain, key (0600) and `meta.json` per certificate, written atomically
+  with `meta.json` last, so an interrupted save is detected; a file lock keeps `run` and `daemon` apart.
+- **Rate limit protection**: a failed deploy keeps the certificate pending and the next cycle redeploys it without
+  issuing; a stored certificate that expires later than the served one is redeployed instead of reissued (compared
+  with the served expiry, since cas issue 6 day certificates too); a warning when the ca issues a certificate for no
+  more days than the threshold.
+- **Delivery over ssh** (`pkg/deliver`, `pkg/executor`): key auth, `known_hosts` required, sftp for files, `sudo -n`
+  for privileged commands; ssh commands stop on context cancellation.
+- **Integrations** (`pkg/integration`), idempotent by the leaf fingerprint: files staged in a temp dir, installed as
+  `*.new` with the final owner and mode, the live ones backed up to `*.bak`, swapped, the config checked and rolled
+  back on failure, the service reloaded on success:
+  - `nginx`, `apache` (optional `chain_path`), `caddy`, `traefik`, `docker` (restart a container);
+  - `haproxy`: one pem file with the full chain and the private key for `bind ... ssl crt`;
+  - `tomcat`: pem files and/or a keystore built in go without a jdk: `pkcs12`, `pkcs12-legacy` for old jvms, or
+    `jks`. jks defaults to `keystore_mode: merge`: only our alias is replaced and every other entry stays, keys with
+    their own passwords included; `replace` writes a keystore with this certificate only;
+  - `kubernetes`: a `kubernetes.io/tls` secret applied server-side (the key never lands in the
+    last-applied-configuration annotation), optional `rollout restart`; through `kubectl` on a host, or `in_cluster`
+    for an agent running as a pod, talking to the api with its service account.
+- **Commands**: `validate` (config, lego, dns credentials), `check` (days left and the decision, changes nothing),
+  `run` (one cycle; `--dry-run`, `--force`, `--cert`), `daemon` (cycles on an interval, `/metrics`, `/ping` and the
+  agent api), `agent` (pull on a target host, `--once`).
+- **Agent api**: `GET /v1/certs/{name}` with a bearer token per agent, compared in constant time; an unchanged
+  certificate answers 304 by etag; an unknown certificate answers 401 like a wrong token; private keys are not served
+  over plain http unless `--allow-plain-http`.
+- **Kubernetes agent pod**: `deployments/kubernetes/agent.yaml` with a service account, roles limited to the named
+  secrets, the agent config in a ConfigMap, a non-root read-only deployment; one pod serves many certificates and
+  namespaces. README shows the roles for another namespace and how to check them.
+- **Metrics** in the prometheus text format: days left, threshold, per certificate status and pending targets, issue
+  and deploy counters, last cycle time and result.
+- **Strict config** (`pkg/config`): unknown keys fail, all errors reported at once; keystore files shared by
+  certificates without merge mode or with a duplicate alias are rejected.
+- **`--debug`** / `PROBEROTATOR_DEBUG`, before or after the command: probe answers, stored state, the lego command line
+  and lego's debug output, commands run on hosts, files written over sftp, agent requests and kubernetes api calls,
+  without tokens or keys. An empty boolean env var counts as unset, so `PROBEROTATOR_ALLOW_PLAIN_HTTP=` in an env file
+  doesn't allow keys over plain http.
+- **Deployment**: config, agent and env examples (loaded by tests), systemd units for the daemon, the run timer and the
+  agent, a Dockerfile with lego v5 checked against its release checksums, github actions ci.
+- **Tests** against real software in containers: openssh-server, pebble with challtestsrv, k3s, java keytool, haproxy;
+  `make e2e-k8s` runs the agent pod in k3s against a daemon on the host.
+
+[Unreleased]: https://github.com/sanekmihailow/probeRotator/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/sanekmihailow/probeRotator/releases/tag/v0.1.0

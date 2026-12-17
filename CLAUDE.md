@@ -104,6 +104,14 @@ debug` for the binary, `acme.SetLogLevel` for the library). Add `[DEBUG]` lines 
 with secrets: keys go over sftp or in request bodies, tokens and passwords are not logged (TestDebugLogsHaveNoSecrets).
 Empty boolean env vars count as unset (`boolEnvs` in main.go): go-flags would turn the option on.
 
+## Changelog and versions
+
+`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and SemVer. Every user-visible change
+(feature, fix, behavior or config change) gets an entry under `## [Unreleased]` in the same commit, in the
+`Added` / `Changed` / `Fixed` / `Removed` sections, written for the operator: what changed and why it matters. A release
+moves `[Unreleased]` into `## [X.Y.Z] - YYYY-MM-DD`, updates the compare links at the bottom and is tagged `vX.Y.Z`;
+the binary takes its version from the tag (`git describe` in the Makefile, `-X main.revision`).
+
 ## Build, lint and test
 
 ```bash
