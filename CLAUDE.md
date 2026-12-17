@@ -48,7 +48,8 @@ Commands: `validate` (config summary, dns provider credentials), `check` (probe,
 changes nothing), `run` (one renewal cycle: `--dry-run`, `--force`, `--cert name`; storage via `--storage`/`PROBEROTATOR_STORAGE`),
 `daemon` (cycles every `--interval`, holds the storage lock, serves the api), `agent` (pull on a target host, `--once`).
 
-Planned, see `.md/PLAN_0.md`: Dockerfile, ci.
+Dockerfile: build with go, lego v5 release binary verified by checksum, alpine runtime (sh kept for lego exec scripts).
+CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary, mocks up to date, golangci-lint, image build.
 
 ### Key rules of the domain
 

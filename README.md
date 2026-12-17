@@ -30,6 +30,17 @@ proberotator check      # days left and what would be done: ok / renew
 proberotator run --dry-run
 ```
 
+### Docker
+
+The image carries proberotator and lego v5; blackbox_exporter runs next to it as its own container.
+
+```sh
+make docker
+docker run -d --name proberotator --env-file proberotator.env \
+  -v /etc/proberotator:/etc/proberotator:ro -v proberotator-data:/data -p 8443:8443 \
+  proberotator:<revision>            # daemon by default; "run", "check", "validate" work too
+```
+
 ## Modes
 
 | Command  | What it does | systemd |

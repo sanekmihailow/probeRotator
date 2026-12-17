@@ -30,6 +30,17 @@ proberotator check      # сколько дней осталось и что б�
 proberotator run --dry-run
 ```
 
+### Docker
+
+В образе proberotator и lego v5; blackbox_exporter запускается рядом своим контейнером.
+
+```sh
+make docker
+docker run -d --name proberotator --env-file proberotator.env \
+  -v /etc/proberotator:/etc/proberotator:ro -v proberotator-data:/data -p 8443:8443 \
+  proberotator:<revision>            # по умолчанию daemon; работают и "run", "check", "validate"
+```
+
 ## Режимы
 
 | Команда  | Что делает | systemd |

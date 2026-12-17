@@ -1,0 +1,60 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  LEGO_VERSION: "5.10.3"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: install lego for the lego-cli tests
+        run: |
+          cd "$RUNNER_TEMP"
+          base="https://github.com/go-acme/lego/releases/download/v${LEGO_VERSION}"
+          curl -fsSL -o lego.tgz "$base/lego_v${LEGO_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o sums.txt "$base/lego_${LEGO_VERSION}_checksums.txt"
+          grep " lego_v${LEGO_VERSION}_linux_amd64.tar.gz\$" sums.txt | sed 's/  .*/  lego.tgz/' | sha256sum -c -
+          tar -xzf lego.tgz lego
+          echo "PROBEROTATOR_TEST_LEGO=$RUNNER_TEMP/lego" >> "$GITHUB_ENV"
+
+      - name: test, container tests included
+        run: go test -race -count=1 -timeout 20m ./...
+
+      - name: generated mocks are up to date
+        run: |
+          go install github.com/matryer/moq@latest
+          go install golang.org/x/tools/cmd/goimports@latest
+          go generate ./...
+          git diff --exit-code
+
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.16
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          build-args: REVISION=${{ github.ref_name }}-${{ github.sha }}
+          tags: proberotator:ci
