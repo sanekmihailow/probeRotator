@@ -12,13 +12,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--limit`, `--json`): `issued` with the days the served certificate had left and the dns provider and account,
   `issue_failed`, `deployed` / `deploy_failed` per target, `redeployed`, and `agent_fetched` when an agent downloads a
   certificate from the daemon. Only real changes are written: a target that already had the certificate, a cycle with
-  nothing to do and `--dry-run` add nothing. A failing history never fails a cycle.
+  nothing to do and `--dry-run` add nothing. A failing history never fails a cycle. The history is rotated by size
+  (`--history-max-size`, 10 MB; `--history-max-files`, 10 old files), `history` reads the rotated files too.
+- `--log-file` / `PROBEROTATOR_LOG_FILE`: the log goes to a file as well as to stdout, rotated by size
+  (`--log-max-size`, 100 MB), number (`--log-max-files`, 5, gzip compressed) and age (`--log-max-age`, 30 days);
+  lego library logs go there too.
 - Release workflow (`.github/workflows/release.yml`): a pushed `v*` tag makes a github release with `proberotator`
   binaries for linux and macos (amd64, arm64) in tar.gz archives with LICENSE, both READMEs and CHANGELOG,
   `checksums.txt` and the notes of that version taken from CHANGELOG.md; a tag without a CHANGELOG section fails the
   release. Run it by hand with a tag for releases tagged before the workflow existed.
 
 ### Changed
+- The environment example moved to `.env.example` in the repository root (was `deployments/proberotator.env.example`)
+  and explains how systemd, docker and a shell load it; proberotator doesn't read `.env` by itself.
 - GitHub Actions run on Node.js 24: `actions/checkout@v7`, `actions/setup-go@v7`, `golangci/golangci-lint-action@v9`,
   `docker/setup-buildx-action@v4`, `docker/build-push-action@v7` (Node.js 20 actions are deprecated on the runners).
 - The deployer reports whether a target changed, so `deployed` means a real install, not a target that already had

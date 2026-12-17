@@ -1,8 +1,12 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"reflect"
 	"testing"
 
+	log "github.com/go-pkgz/lgr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -53,4 +57,56 @@ func TestParseArgs_EmptyAllowPlainHTTPIsOff(t *testing.T) {
 	opts, _, _, err = parseArgs([]string{"daemon"})
 	require.NoError(t, err)
 	assert.True(t, opts.Daemon.AllowPlainHTTP)
+}
+
+func TestSetupLog_File(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "logs", "proberotator.log")
+	closer := setupLog(false, logFileOpts{LogFile: path, LogMaxSize: 1, LogMaxFiles: 2, LogMaxAge: 7})
+	t.Cleanup(func() { log.Setup() })
+	require.NotNil(t, closer)
+
+	log.Printf("[INFO] renewed example")
+	log.Printf("[ERROR] deploy to web2 failed")
+	log.Printf("[DEBUG] not in info mode")
+	require.NoError(t, closer.Close())
+
+	data, err := os.ReadFile(path) //nolint:gosec // test path
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "[INFO]  renewed example")
+	assert.Contains(t, string(data), "[ERROR] deploy to web2 failed")
+	assert.NotContains(t, string(data), "not in info mode")
+
+	assert.Nil(t, setupLog(false, logFileOpts{}), "no file without --log-file")
+}
+
+func TestParseArgs_LogFile(t *testing.T) {
+	t.Setenv("PROBEROTATOR_LOG_MAX_FILES", "9")
+	opts, _, _, err := parseArgs([]string{"run", "--log-file", "/var/log/proberotator.log", "--log-max-size", "20"})
+	require.NoError(t, err)
+	assert.Equal(t, logFileOpts{LogFile: "/var/log/proberotator.log", LogMaxSize: 20, LogMaxFiles: 9, LogMaxAge: 30},
+		opts.logFileOpts)
+	assert.Equal(t, 10, opts.Run.HistoryMaxSize, "history rotation default")
+}
+
+// TestEnvExampleCoversOptions keeps .env.example in step with the env vars of the options.
+func TestEnvExampleCoversOptions(t *testing.T) {
+	data, err := os.ReadFile("../../.env.example")
+	require.NoError(t, err)
+	var envs []string
+	var walk func(reflect.Type)
+	walk = func(tp reflect.Type) {
+		for f := range tp.Fields() {
+			if env := f.Tag.Get("env"); env != "" {
+				envs = append(envs, env)
+			}
+			if f.Type.Kind() == reflect.Struct {
+				walk(f.Type)
+			}
+		}
+	}
+	walk(reflect.TypeFor[options]())
+	require.Greater(t, len(envs), 20)
+	for _, env := range envs {
+		assert.Regexp(t, `(?m)^(# )?`+env+`=`, string(data), "%s is missing in .env.example", env)
+	}
 }

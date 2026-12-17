@@ -19,6 +19,8 @@ Delivery is push over ssh/sftp, or pull by an agent running on the target host. 
 Integrations: nginx, apache, caddy, traefik, tomcat, docker, haproxy (pem files + test + reload presets; haproxy writes one
 file: full chain, then the key, 0600), kubernetes (tls secret).
 
+`.env.example` in the root documents every env var (secrets and scalar settings); keep it in step with new flags.
+
 Task, plan and backlog: `.md/TASK_0.md`, `.md/PLAN_0.md`, `.md/BACKLOG.md` (not committed); put ideas for later into the backlog.
 
 ## Architecture
@@ -40,11 +42,11 @@ pkg/deliver/           Pusher: ssh targets via executor.Remote + integration, ag
                        Server: daemon http api (GET /v1/certs/{name} bearer + etag, /metrics, /ping);
                        Agent: pulls with If-None-Match, rebuilds the bundle from pem, installs via executor.Local
 pkg/metrics/           tiny registry rendering the prometheus text format
-pkg/history/           append-only <storage>/history.jsonl of changes (issued, deployed, failures, agent fetches), Read with filters
+pkg/history/           <storage>/history.jsonl of changes, rotated by size with lumberjack (history-<utc>.jsonl), Read over all files
 pkg/rotator/           one cycle per certificate; consumer interfaces Prober, Issuer, Deployer, Store + mocks/
 internal/sshtest/      openssh-server container with a sudo user, key and known_hosts, for tests
 internal/pebbletest/   pebble + challtestsrv containers, for tests
-deployments/           blackbox.yml (tls_expiry module), config/agent/env examples (loaded by a test), systemd units,
+deployments/           blackbox.yml (tls_expiry module), config and agent examples (loaded by a test), systemd units,
                        kubernetes/agent.yaml (agent pod with minimal rbac, its agent.yml is loaded by a test)
 ```
 
@@ -101,6 +103,12 @@ CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary,
 - kubernetes secrets are applied with `--server-side`: client-side apply copies the private key into the
   last-applied-configuration annotation
 - yaml holds structured data only (probe, acme, dns, certificates); scalar runtime settings are flags with env vars
+
+### Logs
+
+stdout always (journald rotates it); `--log-file` adds a lumberjack-rotated file (`logFileOpts` in main.go, size,
+count, age, gzip). lgr writes everything to Out and copies errors to stderr, so only Out is tee'd to the file;
+lego library logs get the same writer via `acme.SetLogLevel`.
 
 ### Debug logs
 

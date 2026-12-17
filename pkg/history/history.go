@@ -1,5 +1,6 @@
 // Package history keeps a log of what proberotator changed: issued certificates, deploys to
-// targets, failures and agent fetches, one json object per line in an append-only file.
+// targets, failures and agent fetches, one json object per line in an append-only file that
+// is rotated by size: history.jsonl is the current file, history-<utc time>.jsonl the old ones.
 package history
 
 import (
@@ -9,8 +10,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
+
+	"gopkg.in/natefinch/lumberjack.v2"
 )
 
 // event actions
@@ -37,29 +41,51 @@ type Event struct {
 	Error       string    `json:"error,omitempty"`
 }
 
+// default rotation of the history file
+const (
+	DefaultMaxSizeMB = 10
+	DefaultMaxFiles  = 10
+)
+
+// Rotation limits the history files: the current file is rotated when it would grow over
+// MaxSizeMB, at most MaxFiles rotated files are kept. Zero values take the defaults.
+type Rotation struct {
+	MaxSizeMB int
+	MaxFiles  int
+}
+
 // Log appends events to a file. Safe for concurrent use.
 type Log struct {
 	path string
 	mu   sync.Mutex
+	w    *lumberjack.Logger
 }
 
-// New returns a log writing to <dir>/history.jsonl.
+// New returns a log writing to <dir>/history.jsonl with the default rotation.
 func New(dir string) *Log {
-	return &Log{path: filepath.Join(dir, "history.jsonl")}
+	return NewWithRotation(dir, Rotation{})
+}
+
+// NewWithRotation returns a log writing to <dir>/history.jsonl, rotated by size.
+func NewWithRotation(dir string, r Rotation) *Log {
+	if r.MaxSizeMB <= 0 {
+		r.MaxSizeMB = DefaultMaxSizeMB
+	}
+	if r.MaxFiles <= 0 {
+		r.MaxFiles = DefaultMaxFiles
+	}
+	path := filepath.Join(dir, "history.jsonl")
+	return &Log{path: path, w: &lumberjack.Logger{Filename: path, MaxSize: r.MaxSizeMB, MaxBackups: r.MaxFiles}}
 }
 
 // Path returns the file of the log.
 func (l *Log) Path() string { return l.path }
 
 // Record appends events, setting Time when it is empty. Each event is one write of one line,
-// so a crash never leaves half an event in the middle of the file.
+// so a crash never leaves half an event, and rotation never splits one.
 func (l *Log) Record(events ...Event) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) //nolint:gosec // path inside storage
-	if err != nil {
-		return fmt.Errorf("failed to open history: %w", err)
-	}
 	var errs []error
 	for _, e := range events {
 		if e.Time.IsZero() {
@@ -71,11 +97,13 @@ func (l *Log) Record(events ...Event) error {
 			errs = append(errs, fmt.Errorf("failed to encode event: %w", err))
 			continue
 		}
-		if _, err := f.Write(append(line, '\n')); err != nil {
+		if _, err := l.w.Write(append(line, '\n')); err != nil {
 			errs = append(errs, fmt.Errorf("failed to write history: %w", err))
 		}
 	}
-	errs = append(errs, f.Close())
+	// the file is closed after every record: the history is written rarely, and an open file
+	// would keep a rotated-away file alive for a long running daemon
+	errs = append(errs, l.w.Close())
 	return errors.Join(errs...)
 }
 
@@ -86,12 +114,45 @@ type Filter struct {
 	Limit int       // only the last Limit events when positive
 }
 
-// Read returns the events of the log matching the filter, oldest first. A missing file is an
-// empty history; a line that doesn't parse is skipped.
+// Files returns the history files, oldest first: the rotated ones by their time, then the
+// current one.
+func (l *Log) Files() ([]string, error) {
+	rotated, err := filepath.Glob(filepath.Join(filepath.Dir(l.path), "history-*.jsonl"))
+	if err != nil {
+		return nil, fmt.Errorf("failed to list history files: %w", err)
+	}
+	slices.Sort(rotated) // utc timestamps in the names sort in time order
+	if _, err := os.Stat(l.path); err == nil {
+		rotated = append(rotated, l.path)
+	}
+	return rotated, nil
+}
+
+// Read returns the events of every history file matching the filter, oldest first. No files
+// is an empty history; a line that doesn't parse is skipped.
 func (l *Log) Read(f Filter) ([]Event, error) {
-	file, err := os.Open(l.path)
+	files, err := l.Files()
+	if err != nil {
+		return nil, err
+	}
+	var res []Event
+	for _, name := range files {
+		events, err := readFile(name, f)
+		if err != nil {
+			return nil, err
+		}
+		res = append(res, events...)
+	}
+	if f.Limit > 0 && len(res) > f.Limit {
+		res = res[len(res)-f.Limit:]
+	}
+	return res, nil
+}
+
+func readFile(name string, f Filter) ([]Event, error) {
+	file, err := os.Open(name) //nolint:gosec // path inside storage
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, nil // rotated away between listing and opening
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to open history: %w", err)
@@ -115,10 +176,7 @@ func (l *Log) Read(f Filter) ([]Event, error) {
 		res = append(res, e)
 	}
 	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("failed to read history: %w", err)
-	}
-	if f.Limit > 0 && len(res) > f.Limit {
-		res = res[len(res)-f.Limit:]
+		return nil, fmt.Errorf("failed to read history %s: %w", name, err)
 	}
 	return res, nil
 }

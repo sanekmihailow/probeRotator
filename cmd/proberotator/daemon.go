@@ -18,6 +18,7 @@ import (
 type daemonCmd struct {
 	configOpts
 	storageOpts
+	historyOpts
 	issuerOpts
 
 	Interval       time.Duration `long:"interval" env:"PROBEROTATOR_INTERVAL" default:"6h" description:"time between renewal cycles"`
@@ -55,7 +56,7 @@ func (c *daemonCmd) run(ctx context.Context) error {
 	}()
 
 	reg := newMetrics()
-	r := newRotator(conf, conf.Certificates, st, issuer, c.RenewBeforeDays)
+	r := newRotator(conf, conf.Certificates, st, issuer, c.open(c.Storage), c.RenewBeforeDays)
 	srv := &deliver.Server{Listen: c.Listen, TLSCert: c.TLSCert, TLSKey: c.TLSKey, AllowPlainHTTP: c.AllowPlainHTTP,
 		Certificates: conf.Certificates, Store: st, Metrics: reg, History: r.History, Version: revision}
 	if err := srv.Init(); err != nil {

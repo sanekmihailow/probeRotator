@@ -20,7 +20,7 @@ On the proberotator VM:
 - [lego v5](https://github.com/go-acme/lego/releases) as `/usr/local/bin/lego`;
 - `make build` → copy `.bin/proberotator` to `/usr/local/bin/`;
 - config based on [deployments/config.example.yml](deployments/config.example.yml) in `/etc/proberotator/config.yml`,
-  environment based on [deployments/proberotator.env.example](deployments/proberotator.env.example).
+  environment based on [.env.example](.env.example) in `/etc/proberotator/proberotator.env` (systemd `EnvironmentFile`).
 
 Check the setup, nothing is changed:
 
@@ -223,6 +223,9 @@ the days the served certificate had left, the dns provider and account), `issue_
 agent downloads a certificate from the daemon. A target that already had the certificate, a cycle with nothing to do
 and `--dry-run` add nothing, so the file grows only on real changes. Errors are recorded without secrets.
 
+The history is rotated by size: at `--history-max-size` (10 MB) `history.jsonl` becomes `history-<utc time>.jsonl`,
+at most `--history-max-files` (10) old files are kept. `history` reads the old files too.
+
 ```sh
 proberotator history                          # the last 50 events
 proberotator history --cert example --since 30d
@@ -255,6 +258,14 @@ With `--debug` the log shows:
 - kubernetes api calls of the in-cluster agent with their status codes.
 
 Private keys and tokens never reach the log: keys travel over sftp or in request bodies, not in command lines.
+
+The log goes to stdout (journald under systemd, which rotates it). `--log-file` (`PROBEROTATOR_LOG_FILE`) writes it to
+a file as well, rotated by size: `--log-max-size` (100 MB), `--log-max-files` (5 old files, gzip compressed) and
+`--log-max-age` (30 days, 0 keeps them by count only):
+
+```sh
+proberotator daemon --log-file /var/log/proberotator/proberotator.log --log-max-size 50
+```
 
 ## Development
 

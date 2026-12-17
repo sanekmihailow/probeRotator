@@ -3,6 +3,8 @@ package history
 import (
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -91,4 +93,46 @@ func TestLog_ConcurrentRecords(t *testing.T) {
 	events, err := l.Read(Filter{})
 	require.NoError(t, err)
 	assert.Len(t, events, 20, "every concurrent event is a whole line")
+}
+
+func TestLog_Rotation(t *testing.T) {
+	dir := t.TempDir()
+	l := NewWithRotation(dir, Rotation{MaxSizeMB: 1, MaxFiles: 2})
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	errText := strings.Repeat("x", 500)
+	const total = 6000 // ~3.5 MB of events: several rotations of 1 MB
+	for i := range total {
+		require.NoError(t, l.Record(Event{Time: t0.Add(time.Duration(i) * time.Second), Cert: "c", Action: ActionDeployFailed,
+			Target: strconv.Itoa(i), Error: errText}))
+	}
+
+	require.Eventually(t, func() bool {
+		files, err := l.Files()
+		return err == nil && len(files) == 3 // two rotated plus the current one, older ones removed in background
+	}, 5*time.Second, 50*time.Millisecond)
+	files, err := l.Files()
+	require.NoError(t, err)
+	assert.Equal(t, l.Path(), files[len(files)-1], "current file last")
+	for _, f := range files {
+		st, err := os.Stat(f)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), st.Mode().Perm(), f)
+		assert.LessOrEqual(t, st.Size(), int64(1<<20), "%s is within the size limit", f)
+	}
+
+	events, err := l.Read(Filter{})
+	require.NoError(t, err)
+	require.NotEmpty(t, events)
+	assert.Less(t, len(events), total, "the oldest files are gone")
+	assert.Equal(t, strconv.Itoa(total-1), events[len(events)-1].Target, "the newest event is there")
+	for i := 1; i < len(events); i++ {
+		prev, _ := strconv.Atoi(events[i-1].Target)
+		cur, _ := strconv.Atoi(events[i].Target)
+		require.Equal(t, prev+1, cur, "events across files are in order and none is split")
+	}
+
+	last, err := l.Read(Filter{Limit: 3})
+	require.NoError(t, err)
+	assert.Equal(t, []string{strconv.Itoa(total - 3), strconv.Itoa(total - 2), strconv.Itoa(total - 1)},
+		[]string{last[0].Target, last[1].Target, last[2].Target})
 }

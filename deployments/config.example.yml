@@ -1,5 +1,5 @@
 # proberotator config: /etc/proberotator/config.yml
-# scalar settings are flags or env vars, see proberotator.env.example
+# scalar settings and secrets are flags or env vars, see .env.example in the repository root
 
 probe:
   source: blackbox                 # blackbox | prometheus

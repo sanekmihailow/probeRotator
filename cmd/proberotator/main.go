@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	log "github.com/go-pkgz/lgr"
 	"github.com/jessevdk/go-flags"
+	"gopkg.in/natefinch/lumberjack.v2"
 
 	"github.com/sanekmihailow/proberotator/pkg/acme"
 )
@@ -28,6 +30,16 @@ type options struct {
 	History  historyCmd  `command:"history" description:"show what was issued and deployed, from the history in the storage"`
 
 	Debug bool `long:"debug" env:"PROBEROTATOR_DEBUG" description:"debug logs: probe answers, stored state, commands on hosts, api calls, lego debug output"`
+
+	logFileOpts
+}
+
+// logFileOpts writes the log to a rotated file in addition to stdout.
+type logFileOpts struct {
+	LogFile     string `long:"log-file" env:"PROBEROTATOR_LOG_FILE" description:"also write the log to this file, rotated by size"`
+	LogMaxSize  int    `long:"log-max-size" env:"PROBEROTATOR_LOG_MAX_SIZE" default:"100" description:"rotate the log file at this size, MB"`
+	LogMaxFiles int    `long:"log-max-files" env:"PROBEROTATOR_LOG_MAX_FILES" default:"5" description:"rotated log files to keep, compressed"`
+	LogMaxAge   int    `long:"log-max-age" env:"PROBEROTATOR_LOG_MAX_AGE" default:"30" description:"remove rotated log files older than this, days; 0 keeps them by count only"`
 }
 
 // debug is set from --debug, commands pass it to the parts they build, e.g. lego.
@@ -58,7 +70,10 @@ func main() {
 		os.Exit(2)
 	}
 	debug = opts.Debug
-	setupLog(debug)
+	logFile := setupLog(debug, opts.logFileOpts)
+	if logFile != nil {
+		defer logFile.Close() //nolint:errcheck // flushed on every write, closing at exit is best effort
+	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -101,11 +116,24 @@ func parseArgs(args []string) (*options, string, command, error) {
 	return opts, p.Active.Name, cmd, nil
 }
 
-func setupLog(dbg bool) {
-	acme.SetLogLevel(dbg)
-	if dbg {
-		log.Setup(log.Debug, log.CallerFile, log.CallerFunc, log.Msec, log.LevelBraces)
-		return
+// setupLog configures lgr and lego's logger. With a log file both write to stdout and to the
+// file; lgr also copies errors to stderr. It returns the log file to close at exit, or nil.
+func setupLog(dbg bool, lf logFileOpts) io.WriteCloser {
+	var out io.Writer = os.Stdout
+	var file *lumberjack.Logger
+	if lf.LogFile != "" {
+		file = &lumberjack.Logger{Filename: lf.LogFile, MaxSize: lf.LogMaxSize, MaxBackups: lf.LogMaxFiles,
+			MaxAge: lf.LogMaxAge, Compress: true}
+		out = io.MultiWriter(os.Stdout, file)
 	}
-	log.Setup(log.Msec, log.LevelBraces)
+	acme.SetLogLevel(dbg, out)
+	opts := []log.Option{log.Out(out), log.Msec, log.LevelBraces}
+	if dbg {
+		opts = append(opts, log.Debug, log.CallerFile, log.CallerFunc)
+	}
+	log.Setup(opts...)
+	if file == nil {
+		return nil
+	}
+	return file
 }

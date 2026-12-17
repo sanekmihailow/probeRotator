@@ -20,10 +20,21 @@ type storageOpts struct {
 	Storage string `long:"storage" env:"PROBEROTATOR_STORAGE" default:"/var/lib/proberotator" description:"storage dir for certificates and acme accounts"`
 }
 
+// historyOpts sets the rotation of <storage>/history.jsonl.
+type historyOpts struct {
+	HistoryMaxSize  int `long:"history-max-size" env:"PROBEROTATOR_HISTORY_MAX_SIZE" default:"10" description:"rotate the history file at this size, MB"`
+	HistoryMaxFiles int `long:"history-max-files" env:"PROBEROTATOR_HISTORY_MAX_FILES" default:"10" description:"rotated history files to keep"`
+}
+
+func (o historyOpts) open(storage string) *history.Log {
+	return history.NewWithRotation(storage, history.Rotation{MaxSizeMB: o.HistoryMaxSize, MaxFiles: o.HistoryMaxFiles})
+}
+
 // runCmd runs one renewal cycle, for cron or a systemd timer.
 type runCmd struct {
 	configOpts
 	storageOpts
+	historyOpts
 	issuerOpts
 
 	DryRun bool     `long:"dry-run" description:"probe and decide, issue and deploy nothing"`
@@ -59,7 +70,7 @@ func (c *runCmd) run(ctx context.Context) error {
 		}
 	}()
 
-	r := newRotator(conf, certs, st, issuer, c.RenewBeforeDays)
+	r := newRotator(conf, certs, st, issuer, c.open(c.Storage), c.RenewBeforeDays)
 	r.DryRun, r.Force = c.DryRun, c.Force
 	results, err := r.Run(ctx)
 	logSummary(results)
@@ -68,7 +79,7 @@ func (c *runCmd) run(ctx context.Context) error {
 
 // newRotator wires the rotator with the real probe, the issuer, ssh delivery and the store.
 func newRotator(conf *config.Config, certs []config.Certificate, st *store.Store, issuer rotator.Issuer,
-	renewBeforeDays int) *rotator.Rotator {
+	hist *history.Log, renewBeforeDays int) *rotator.Rotator {
 	return &rotator.Rotator{
 		Certificates:    certs,
 		DNS:             conf.DNS,
@@ -77,7 +88,7 @@ func newRotator(conf *config.Config, certs []config.Certificate, st *store.Store
 		Issuer:          issuer,
 		Deployer:        &deliver.Pusher{},
 		Store:           st,
-		History:         history.New(st.Dir()),
+		History:         hist,
 	}
 }
 

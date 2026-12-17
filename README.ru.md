@@ -20,7 +20,7 @@ blackbox_exporter и lego (v5) ставятся на ту же ВМ, что и p
 - [lego v5](https://github.com/go-acme/lego/releases) в `/usr/local/bin/lego`;
 - `make build` → `.bin/proberotator` в `/usr/local/bin/`;
 - конфиг по образцу [deployments/config.example.yml](deployments/config.example.yml) в `/etc/proberotator/config.yml`,
-  переменные окружения по образцу [deployments/proberotator.env.example](deployments/proberotator.env.example).
+  переменные окружения по образцу [.env.example](.env.example) в `/etc/proberotator/proberotator.env` (systemd `EnvironmentFile`).
 
 Проверка настройки, ничего не меняет:
 
@@ -226,6 +226,9 @@ rotator — цель `transport: agent` с `agent_id` и `token_env` этого 
 когда агент забрал сертификат у daemon. Хост, где сертификат уже стоял, цикл без изменений и `--dry-run` ничего не
 пишут, так что файл растёт только при реальных изменениях. Ошибки записываются без секретов.
 
+История ротируется по размеру: при `--history-max-size` (10 МБ) `history.jsonl` становится `history-<время utc>.jsonl`,
+хранится не больше `--history-max-files` (10) старых файлов. `history` читает и старые файлы.
+
 ```sh
 proberotator history                          # последние 50 событий
 proberotator history --cert example --since 30d
@@ -258,6 +261,14 @@ proberotator agent --once --debug      # на целевом сервере
 - запросы агента в кластере к API kubernetes с кодами ответа.
 
 Закрытые ключи и токены в лог не попадают: ключи передаются по sftp или в теле запроса, а не в командной строке.
+
+Лог пишется в stdout (под systemd это journald, у которого своя ротация). `--log-file` (`PROBEROTATOR_LOG_FILE`) пишет
+его ещё и в файл с ротацией по размеру: `--log-max-size` (100 МБ), `--log-max-files` (5 старых файлов, сжатых gzip) и
+`--log-max-age` (30 дней, 0 — хранить только по количеству):
+
+```sh
+proberotator daemon --log-file /var/log/proberotator/proberotator.log --log-max-size 50
+```
 
 ## Разработка
 
