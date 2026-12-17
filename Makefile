@@ -31,8 +31,13 @@ fmt:
 docker:
 	docker build --build-arg REVISION=$(REV) -t proberotator:$(REV) .
 
+# the agent pod in k3s pulling from a daemon on this host, slow: builds the image
+e2e-k8s:
+	docker build --build-arg REVISION=e2e -t proberotator:e2e .
+	PROBEROTATOR_TEST_IMAGE=proberotator:e2e go test -count=1 -timeout 15m -run TestAgentPod_InK3s -v ./cmd/proberotator
+
 version:
 	@echo "branch: $(BRANCH), hash: $(HASH), timestamp: $(TIMESTAMP)"
 	@echo "revision: $(REV)"
 
-.PHONY: all build test lint generate fmt docker version
+.PHONY: all build test lint generate fmt docker e2e-k8s version

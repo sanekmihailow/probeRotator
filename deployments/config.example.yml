@@ -18,7 +18,8 @@ acme:
   key_type: ec256                  # ec256 | ec384 | rsa2048 | rsa4096
 
 dns:
-  default_provider: selectel       # lego provider code, credentials in env (SELECTEL_API_TOKEN, CF_DNS_API_TOKEN, ...)
+  default_provider: selectelv2     # lego provider code, credentials in env: lego dnshelp --code selectelv2
+                                   # (lego marks "selectel", the legacy selectel dns api, as deprecated)
   # resolvers: ["1.1.1.1:53"]
   # disable_propagation_check: false
 

@@ -77,6 +77,8 @@ CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary,
   decision to issue is proberotator's
 - lego-cli provider check: `lego dnshelp --code X` must succeed, and when it lists credentials at least one must be set
   (providers accept alternative credential sets and aliases)
+- `make e2e-k8s` builds the image and runs TestAgentPod_InK3s: the agent pod from deployments/kubernetes/agent.yaml in
+  k3s pulls from a daemon on the host (docker bridge gateway) and writes the secret; skipped without PROBEROTATOR_TEST_IMAGE
 - container tests (pebble, ssh) are skipped with `go test -short`; lego-cli tests need the lego binary from
   `PROBEROTATOR_TEST_LEGO` or PATH and are skipped without it
 - tomcat jks defaults to keystore_mode merge: load with the store password, replace only our alias (certificate name by

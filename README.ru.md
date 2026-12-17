@@ -67,7 +67,8 @@ proberotator доставляет сохранённый сертификат и
 | `lego-cli` (по умолчанию) | запускает бинарник lego v5 (`PROBEROTATOR_LEGO`) | все провайдеры lego |
 | `lego-lib` | встроенная библиотека lego v5, запасной вариант | cloudflare, selectel, selectelv2, exec |
 
-Учётные данные провайдера передаются через переменные окружения с именами из lego: `lego dnshelp --code selectel`.
+Учётные данные провайдера передаются через переменные окружения с именами из lego: `lego dnshelp --code selectelv2`.
+Для Selectel используйте `selectelv2`: `selectel`, старый DNS API Selectel, lego помечает устаревшим.
 
 ## Доставка
 
@@ -109,6 +110,8 @@ proberotator доставляет сохранённый сертификат и
   с `kubernetes.in_cluster: true` и обращается к API-серверу со своим ServiceAccount: без kubectl, без ssh, без хоста
   вне кластера. Role в каждом namespace разрешает ему только `get` и `patch` нужных Secret по имени; `create` нужен
   лишь для первого создания отсутствующего Secret, и его можно убрать, если Secret создан заранее;
+  Один под обслуживает все сертификаты из своего `agent.yml`, в любых namespace; на кластер хватает одного агента. На
+  rotator у каждого такого сертификата есть цель `transport: agent` с одними и теми же `agent_id` и `token_env`;
 - **kubectl на хосте**: по ssh или агентом на хосте с `kubectl` и kubeconfig, см. `kubectl` в настройках.
 
 В обоих случаях Secret применяется server-side, поэтому закрытый ключ не попадает в аннотацию

@@ -67,7 +67,8 @@ the stored certificate instead of issuing a new one, to stay within Let's Encryp
 | `lego-cli` (default) | runs the lego v5 binary (`PROBEROTATOR_LEGO`) | every lego provider |
 | `lego-lib` | lego v5 library compiled in, the fallback | cloudflare, selectel, selectelv2, exec |
 
-Provider credentials are environment variables named as in lego: `lego dnshelp --code selectel`.
+Provider credentials are environment variables named as in lego: `lego dnshelp --code selectelv2`. For Selectel use
+`selectelv2`: lego marks `selectel`, the legacy Selectel DNS API, as deprecated.
 
 ## Delivery
 
@@ -108,6 +109,8 @@ var named in `keystore_password_env`:
   with `kubernetes.in_cluster: true` and talks to the API server with its service account: no kubectl, no ssh, no host
   outside the cluster. A Role per namespace limits it to `get` and `patch` of the named secrets; `create` is needed only
   for the first creation of a missing secret and can be dropped when the secret exists beforehand;
+  One pod serves every certificate listed in its `agent.yml`, in any namespaces; one agent per cluster is enough. On the
+  rotator each of these certificates has a target `transport: agent` with the same `agent_id` and `token_env`;
 - **kubectl on a host**: over ssh or by an agent on a host with `kubectl` and a kubeconfig, see `kubectl` in the options.
 
 Both apply the secret server-side, so the private key never lands in the `last-applied-configuration` annotation.

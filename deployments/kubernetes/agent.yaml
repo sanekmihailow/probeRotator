@@ -65,6 +65,11 @@ data:
           namespace: web                 # the pod's own namespace when empty
           secret: example-com-tls
           # restart: [deployment/web]    # ingress controllers pick up secret changes by themselves
+      # one agent serves any number of certificates and namespaces; every namespace needs its
+      # own Role and RoleBinding for the agent's service account, as for "web" above
+      # - name: shop
+      #   integration: kubernetes
+      #   kubernetes: {in_cluster: true, namespace: shop, secret: shop-example-com-tls}
 ---
 apiVersion: v1
 kind: Secret
@@ -100,6 +105,7 @@ spec:
       containers:
         - name: agent
           image: proberotator:latest           # the image built from this repository
+          imagePullPolicy: IfNotPresent
           args: [agent]
           env:
             - {name: PROBEROTATOR_AGENT_CONFIG, value: /etc/proberotator/agent.yml}
