@@ -45,15 +45,17 @@ type Lib struct {
 	Resolvers               []string // recursive nameservers for the propagation check, optional
 	DisablePropagationCheck bool     // trust the dns provider and skip waiting for the txt record
 
-	HTTPClient  *http.Client                                  // optional, lego's default when nil
-	NewProvider func(name string) (challenge.Provider, error) // optional, NewProvider when nil
+	HTTPClient  *http.Client                                                         // optional, lego's default when nil
+	NewProvider func(name string, env map[string]string) (challenge.Provider, error) // optional, NewProviderWithEnv when nil
 }
 
 // Request describes a certificate to issue.
 type Request struct {
-	Name     string   // certificate name from the config
-	Domains  []string // first one becomes the common name
-	Provider string   // dns provider name
+	Name     string            // certificate name from the config
+	Domains  []string          // first one becomes the common name
+	Provider string            // dns provider name
+	Account  string            // dns account name, for logs; empty for the global environment
+	Env      map[string]string // provider settings of the dns account, nil for the global environment
 }
 
 // Issue obtains a new certificate for the request.
@@ -69,11 +71,12 @@ func (i *Lib) Issue(ctx context.Context, req Request) (bundle.Bundle, error) {
 	if err != nil {
 		return bundle.Bundle{}, err
 	}
-	if err := i.setDNSProvider(client, req.Provider); err != nil {
+	if err := i.setDNSProvider(client, req.Provider, req.Env); err != nil {
 		return bundle.Bundle{}, err
 	}
 
-	log.Printf("[INFO] issuing certificate %s for %s via %s", req.Name, strings.Join(req.Domains, ","), req.Provider)
+	log.Printf("[INFO] issuing certificate %s for %s via %s%s", req.Name, strings.Join(req.Domains, ","), req.Provider,
+		accountNote(req.Account))
 	res, err := client.Certificate.Obtain(ctx, certificate.ObtainRequest{Domains: req.Domains, Bundle: true, KeyType: keyType})
 	if err != nil {
 		return bundle.Bundle{}, fmt.Errorf("failed to obtain certificate %s: %w", req.Name, err)
@@ -116,12 +119,12 @@ func (i *Lib) client(ctx context.Context) (*lego.Client, error) {
 	return client, nil
 }
 
-func (i *Lib) setDNSProvider(client *lego.Client, name string) error {
+func (i *Lib) setDNSProvider(client *lego.Client, name string, env map[string]string) error {
 	mk := i.NewProvider
 	if mk == nil {
-		mk = NewProvider
+		mk = NewProviderWithEnv
 	}
-	provider, err := mk(name)
+	provider, err := mk(name, env)
 	if err != nil {
 		return err
 	}

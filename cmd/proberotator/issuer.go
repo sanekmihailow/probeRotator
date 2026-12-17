@@ -23,8 +23,9 @@ type issuerOpts struct {
 	Lego   string `long:"lego" env:"PROBEROTATOR_LEGO" default:"lego" description:"lego v5 binary for the lego-cli issuer"`
 }
 
-// dnsChecker is what both issuers can tell about a dns provider before issuing.
-type dnsChecker func(ctx context.Context, provider string) error
+// dnsChecker is what both issuers can tell about a dns provider before issuing. env holds
+// the settings of a dns account, nil for the global environment.
+type dnsChecker func(ctx context.Context, provider string, env map[string]string) error
 
 // newIssuer makes the selected issuer and the check of its dns providers. Each issuer keeps
 // its own acme account: lego-cli in <storage>/lego, lego-lib in <storage>/accounts.
@@ -38,8 +39,8 @@ func (o issuerOpts) newIssuer(conf *config.Config, storage string) (rotator.Issu
 			Resolvers:               conf.DNS.Resolvers,
 			DisablePropagationCheck: conf.DNS.DisablePropagationCheck,
 		}
-		return lib, func(_ context.Context, provider string) error {
-			_, err := acme.NewProvider(provider)
+		return lib, func(_ context.Context, provider string, env map[string]string) error {
+			_, err := acme.NewProviderWithEnv(provider, env)
 			return err
 		}
 	}
@@ -55,7 +56,7 @@ func (o issuerOpts) newIssuer(conf *config.Config, storage string) (rotator.Issu
 	}
 	var versionErr error
 	versionChecked := false
-	return cli, func(ctx context.Context, provider string) error {
+	return cli, func(ctx context.Context, provider string, env map[string]string) error {
 		if !versionChecked {
 			versionErr, versionChecked = cli.CheckVersion(ctx), true
 			if versionErr != nil {
@@ -65,7 +66,7 @@ func (o issuerOpts) newIssuer(conf *config.Config, storage string) (rotator.Issu
 		if versionErr != nil {
 			return nil // already reported for the first provider
 		}
-		return cli.CheckProvider(ctx, provider)
+		return cli.CheckProvider(ctx, provider, env)
 	}
 }
 
@@ -75,12 +76,20 @@ func checkProviders(ctx context.Context, check dnsChecker, certs []config.Certif
 	var errs []error
 	seen := map[string]bool{}
 	for _, c := range certs {
-		name := c.Provider(dns)
-		if seen[name] {
+		name, key := c.Provider(dns), c.Provider(dns)+"/"+c.DNSAccount
+		if seen[key] {
 			continue
 		}
-		seen[name] = true
-		if err := check(ctx, name); err != nil {
+		seen[key] = true
+		env, err := c.DNSEnv(dns)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := check(ctx, name, env); err != nil {
+			if c.DNSAccount != "" {
+				err = fmt.Errorf("dns account %s: %w", c.DNSAccount, err)
+			}
 			errs = append(errs, err)
 		}
 	}

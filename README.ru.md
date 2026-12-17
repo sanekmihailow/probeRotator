@@ -70,6 +70,33 @@ proberotator доставляет сохранённый сертификат и
 Учётные данные провайдера передаются через переменные окружения с именами из lego: `lego dnshelp --code selectelv2`.
 Для Selectel используйте `selectelv2`: `selectel`, старый DNS API Selectel, lego помечает устаревшим.
 
+### DNS-аккаунты
+
+Окружение выше — общий аккаунт. Если домены живут в других аккаунтах Selectel или Cloudflare, опишите эти аккаунты в
+конфиге и укажите их у сертификатов:
+
+```yaml
+dns:
+  default_provider: selectelv2          # общий: учётные данные из SELECTELV2_* в окружении
+  accounts:
+    cf-client:
+      provider: cloudflare
+      env: {CF_DNS_API_TOKEN: CF_CLIENT_TOKEN}          # переменная lego: переменная окружения с секретом
+    selectel-b:
+      provider: selectelv2
+      env: {SELECTELV2_USERNAME: SEL_B_USER, SELECTELV2_PASSWORD: SEL_B_PASSWORD}
+      vars: {SELECTELV2_ACCOUNT_ID: "123456", SELECTELV2_PROJECT_ID: "project-uuid"}   # открытые значения
+certificates:
+  - name: client-site
+    dns_account: cf-client
+```
+
+Секреты остаются в переменных окружения, конфиг только называет их. Аккаунт задаёт настройки провайдера целиком: общие
+переменные этого провайдера для его сертификатов не используются, так что общий токен не смешается с ключом аккаунта
+(`lego-cli` убирает из окружения lego переменные, которые `lego dnshelp` перечисляет для провайдера, `lego-lib`
+очищает их на время создания провайдера). `validate`, `run` и `daemon` при старте проверяют, что у каждого аккаунта
+заданы его переменные.
+
 ## Доставка
 
 - **ssh**: proberotator подключается к серверу (ключ, обязательная проверка `known_hosts`), кладёт файлы во временную

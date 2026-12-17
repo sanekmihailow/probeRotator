@@ -1,0 +1,29 @@
+probe:
+  blackbox: {url: "http://blackbox:9115"}
+acme: {email: admin@example.com}
+dns:
+  accounts:
+    no-provider:
+      env: {CF_DNS_API_TOKEN: X}
+    empty:
+      provider: cloudflare
+    bad-names:
+      provider: cloudflare
+      env: {cf_token: "not an env"}
+      vars: {CF_DNS_API_TOKEN: inline}
+    both:
+      provider: cloudflare
+      env: {CF_DNS_API_TOKEN: CF_TOKEN}
+      vars: {CF_DNS_API_TOKEN: inline}
+certificates:
+  - name: unknown-account
+    domains: [a.example.com]
+    dns_account: nope
+    probe_targets: ["a.example.com:443"]
+    targets: [{host: web1, user: deploy, integration: nginx, nginx: {cert_path: /a.crt, key_path: /a.key}}]
+  - name: account-and-provider
+    domains: [b.example.com]
+    dns_account: empty
+    dns_provider: selectelv2
+    probe_targets: ["b.example.com:443"]
+    targets: [{host: web1, user: deploy, integration: nginx, nginx: {cert_path: /b.crt, key_path: /b.key}}]

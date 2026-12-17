@@ -43,7 +43,7 @@ func TestCLI_Issue(t *testing.T) {
 	require.NoError(t, err)
 
 	var gotArgs []string
-	cmd := &mocks.CommanderMock{RunFunc: func(_ context.Context, name string, args ...string) ([]byte, error) {
+	cmd := &mocks.CommanderMock{RunFunc: func(_ context.Context, _ []string, name string, args ...string) ([]byte, error) {
 		assert.Equal(t, "/usr/local/bin/lego", name)
 		gotArgs = args
 		base := filepath.Join(dir, "certificates", "example") // named after --cert.name
@@ -70,7 +70,7 @@ func TestCLI_Issue(t *testing.T) {
 
 func TestCLI_IssueDebug(t *testing.T) {
 	var gotArgs []string
-	cmd := &mocks.CommanderMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+	cmd := &mocks.CommanderMock{RunFunc: func(_ context.Context, _ []string, _ string, args ...string) ([]byte, error) {
 		gotArgs = args
 		return nil, errors.New("stop here")
 	}}
@@ -95,7 +95,7 @@ func TestCLI_IssueErrors(t *testing.T) {
 	}
 	for _, tt := range tbl {
 		t.Run(tt.name, func(t *testing.T) {
-			cmd := &mocks.CommanderMock{RunFunc: func(context.Context, string, ...string) ([]byte, error) {
+			cmd := &mocks.CommanderMock{RunFunc: func(context.Context, []string, string, ...string) ([]byte, error) {
 				return []byte(tt.out), tt.runErr
 			}}
 			c := CLI{Path: t.TempDir(), Commander: cmd}
@@ -131,11 +131,11 @@ func TestCLI_CheckProvider(t *testing.T) {
 			for k, v := range tt.env {
 				t.Setenv(k, v)
 			}
-			cmd := &mocks.CommanderMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			cmd := &mocks.CommanderMock{RunFunc: func(_ context.Context, _ []string, _ string, args ...string) ([]byte, error) {
 				assert.Equal(t, []string{"dnshelp", "--code", tt.provider}, args)
 				return []byte(tt.help), tt.runErr
 			}}
-			err := (&CLI{Commander: cmd}).CheckProvider(t.Context(), tt.provider)
+			err := (&CLI{Commander: cmd}).CheckProvider(t.Context(), tt.provider, nil)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				return
@@ -160,7 +160,7 @@ func TestCLI_CheckVersion(t *testing.T) {
 	}
 	for _, tt := range tbl {
 		t.Run(tt.name, func(t *testing.T) {
-			cmd := &mocks.CommanderMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			cmd := &mocks.CommanderMock{RunFunc: func(_ context.Context, _ []string, _ string, args ...string) ([]byte, error) {
 				assert.Equal(t, []string{"--version"}, args)
 				return []byte(tt.out), tt.runErr
 			}}
@@ -197,7 +197,7 @@ func TestCLI_IssueWithPebble(t *testing.T) {
 	c := CLI{Binary: bin, Path: t.TempDir(), Email: "admin@example.com", Directory: pebble.Directory, KeyType: "ec256",
 		DisablePropagationCheck: true, Debug: true}
 	require.NoError(t, c.CheckVersion(t.Context()))
-	require.NoError(t, c.CheckProvider(t.Context(), "exec"))
+	require.NoError(t, c.CheckProvider(t.Context(), "exec", nil))
 
 	b, err := c.Issue(t.Context(), Request{Name: "example", Domains: []string{"*.example.test", "example.test"}, Provider: "exec"})
 	require.NoError(t, err)

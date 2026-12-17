@@ -66,6 +66,10 @@ CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary,
   served expiry, not with the threshold: cas issue short-lived (6 day) certificates too
 - a stored certificate whose domains differ from the config is ignored, pending deploys of it are dropped
 - dns provider credentials are checked at start (`validate`, `run`, `daemon`), not at renewal time
+- dns accounts (`dns.accounts`, certificate `dns_account`): a provider with its own credentials; `env` maps a lego
+  variable to the env var holding the secret, `vars` holds plain values. An account replaces the provider's global
+  variables completely: lego-cli strips the vars `lego dnshelp` lists and sets the account's in the child env, lego-lib
+  swaps os env under a mutex while the provider is made (`NewProviderWithEnv`, prefixes in providers.go)
 - the daemon refuses to serve private keys to agents over plain http unless `--allow-plain-http`; agent tokens come
   from env vars named in `token_env`, compared in constant time; an unknown certificate answers 401 like a bad token
 - file integrations deploy idempotently by leaf fingerprint: stage in a temp dir as the ssh user, `install` to `*.new` with final

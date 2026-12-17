@@ -34,7 +34,7 @@ func TestLib_IssueWithPebble(t *testing.T) {
 		HTTPClient: &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // pebble's self-signed ca
 		}},
-		NewProvider: func(name string) (challenge.Provider, error) {
+		NewProvider: func(name string, _ map[string]string) (challenge.Provider, error) {
 			assert.Equal(t, "challtestsrv", name)
 			return &challtestsrvProvider{url: pebble.Challtestsrv}, nil
 		},

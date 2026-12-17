@@ -153,7 +153,14 @@ func (r *Rotator) process(ctx context.Context, cert config.Certificate) Result {
 // Nothing is deployed when the issue fails.
 func (r *Rotator) issueAndDeploy(ctx context.Context, cert config.Certificate, res Result) Result {
 	log.Printf("[INFO] %s: %d days left, threshold %d, issuing", cert.Name, res.DaysLeft, res.Threshold)
-	b, err := r.Issuer.Issue(ctx, acme.Request{Name: cert.Name, Domains: cert.Domains, Provider: cert.Provider(r.DNS)})
+	env, err := cert.DNSEnv(r.DNS)
+	if err != nil {
+		res.Err = errors.Join(res.Err, err)
+		res.Action = ActionFailed
+		return res
+	}
+	b, err := r.Issuer.Issue(ctx, acme.Request{Name: cert.Name, Domains: cert.Domains, Provider: cert.Provider(r.DNS),
+		Account: cert.DNSAccount, Env: env})
 	if err != nil {
 		res.Err = errors.Join(res.Err, fmt.Errorf("failed to issue: %w", err))
 		res.Action = ActionFailed

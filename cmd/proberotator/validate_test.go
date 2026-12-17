@@ -48,3 +48,24 @@ func TestValidateCmd(t *testing.T) {
 		require.Error(t, c.run(t.Context()))
 	})
 }
+
+func TestValidateCmd_DNSAccounts(t *testing.T) {
+	t.Setenv("SELECTELV2_USERNAME", "u")
+	t.Setenv("SELECTELV2_PASSWORD", "p")
+	t.Setenv("SELECTELV2_ACCOUNT_ID", "1")
+	t.Setenv("SELECTELV2_PROJECT_ID", "p-1")
+	t.Setenv("CF_CLIENT_TOKEN", "client-token")
+	t.Setenv("SEL_B_USER", "user-b")
+	t.Setenv("SEL_B_PASSWORD", "pass-b")
+
+	var buf bytes.Buffer
+	c := validateCmd{configOpts: configOpts{Config: "../../pkg/config/testdata/dns_accounts.yml", RenewBeforeDays: 30},
+		issuerOpts: issuerOpts{Issuer: issuerLib}, out: &buf}
+	require.NoError(t, c.run(t.Context()))
+	assert.Contains(t, buf.String(), "- client: domains=client.example.org dns=cloudflare (account cf-client)")
+	assert.Contains(t, buf.String(), "- main: domains=example.com dns=selectelv2 renew_before_days=30")
+
+	t.Setenv("CF_CLIENT_TOKEN", "")
+	err := c.run(t.Context())
+	require.ErrorContains(t, err, "dns account cf-client: empty env vars [CF_CLIENT_TOKEN (for CF_DNS_API_TOKEN)]")
+}

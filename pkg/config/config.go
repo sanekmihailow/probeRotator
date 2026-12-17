@@ -69,9 +69,10 @@ type ACME struct {
 // DNS configures the dns-01 challenge. Provider credentials come from env vars,
 // exactly as documented for lego, e.g. SELECTEL_API_TOKEN or CF_DNS_API_TOKEN.
 type DNS struct {
-	DefaultProvider         string   `yaml:"default_provider"`
-	Resolvers               []string `yaml:"resolvers"`                 // recursive nameservers for propagation checks, optional
-	DisablePropagationCheck bool     `yaml:"disable_propagation_check"` // don't wait for the txt record to show up
+	DefaultProvider         string                `yaml:"default_provider"`
+	Resolvers               []string              `yaml:"resolvers"`                 // recursive nameservers for propagation checks, optional
+	DisablePropagationCheck bool                  `yaml:"disable_propagation_check"` // don't wait for the txt record to show up
+	Accounts                map[string]DNSAccount `yaml:"accounts"`                  // providers with their own credentials, see dns.go
 }
 
 // Certificate is one certificate to watch, renew and deploy.
@@ -79,6 +80,7 @@ type Certificate struct {
 	Name            string   `yaml:"name"`
 	Domains         []string `yaml:"domains"`
 	DNSProvider     string   `yaml:"dns_provider"`      // overrides dns.default_provider
+	DNSAccount      string   `yaml:"dns_account"`       // a dns.accounts entry: provider with its own credentials
 	RenewBeforeDays *int     `yaml:"renew_before_days"` // overrides PROBEROTATOR_RENEW_BEFORE_DAYS
 	ProbeTargets    []string `yaml:"probe_targets"`
 	Verify          bool     `yaml:"verify"` // probe again after deploy
@@ -126,14 +128,6 @@ func (c Certificate) RenewBefore(global int) int {
 	return global
 }
 
-// Provider returns the dns provider for this certificate.
-func (c Certificate) Provider(dns DNS) string {
-	if c.DNSProvider != "" {
-		return c.DNSProvider
-	}
-	return dns.DefaultProvider
-}
-
 var nameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 
 // Load reads, defaults and validates the rotator config.
@@ -173,7 +167,7 @@ func (c *Config) setDefaults() {
 
 // Validate checks the config for errors that would otherwise surface only at renewal time.
 func (c *Config) Validate() error {
-	errs := []error{c.validateProbe(), c.validateACME()}
+	errs := []error{c.validateProbe(), c.validateACME(), c.DNS.validateAccounts()}
 	if len(c.Certificates) == 0 {
 		errs = append(errs, errors.New("no certificates configured"))
 	}
@@ -235,9 +229,7 @@ func (c Certificate) validate(where string, dns DNS) error {
 	if len(c.Domains) == 0 {
 		errs = append(errs, fmt.Errorf("%s: no domains", where))
 	}
-	if c.Provider(dns) == "" {
-		errs = append(errs, fmt.Errorf("%s: no dns_provider and no dns.default_provider", where))
-	}
+	errs = append(errs, c.validateDNS(where, dns))
 	if c.RenewBeforeDays != nil && *c.RenewBeforeDays <= 0 {
 		errs = append(errs, fmt.Errorf("%s: renew_before_days must be positive", where))
 	}

@@ -14,7 +14,7 @@ import (
 //
 //		// make and configure a mocked acme.Commander
 //		mockedCommander := &CommanderMock{
-//			RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+//			RunFunc: func(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
 //				panic("mock out the Run method")
 //			},
 //		}
@@ -25,7 +25,7 @@ import (
 //	}
 type CommanderMock struct {
 	// RunFunc mocks the Run method.
-	RunFunc func(ctx context.Context, name string, args ...string) ([]byte, error)
+	RunFunc func(ctx context.Context, env []string, name string, args ...string) ([]byte, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -33,6 +33,8 @@ type CommanderMock struct {
 		Run []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Env is the env argument value.
+			Env []string
 			// Name is the name argument value.
 			Name string
 			// Args is the args argument value.
@@ -43,23 +45,25 @@ type CommanderMock struct {
 }
 
 // Run calls RunFunc.
-func (mock *CommanderMock) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+func (mock *CommanderMock) Run(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
 	if mock.RunFunc == nil {
 		panic("CommanderMock.RunFunc: method is nil but Commander.Run was just called")
 	}
 	callInfo := struct {
 		Ctx  context.Context
+		Env  []string
 		Name string
 		Args []string
 	}{
 		Ctx:  ctx,
+		Env:  env,
 		Name: name,
 		Args: args,
 	}
 	mock.lockRun.Lock()
 	mock.calls.Run = append(mock.calls.Run, callInfo)
 	mock.lockRun.Unlock()
-	return mock.RunFunc(ctx, name, args...)
+	return mock.RunFunc(ctx, env, name, args...)
 }
 
 // RunCalls gets all the calls that were made to Run.
@@ -68,11 +72,13 @@ func (mock *CommanderMock) Run(ctx context.Context, name string, args ...string)
 //	len(mockedCommander.RunCalls())
 func (mock *CommanderMock) RunCalls() []struct {
 	Ctx  context.Context
+	Env  []string
 	Name string
 	Args []string
 } {
 	var calls []struct {
 		Ctx  context.Context
+		Env  []string
 		Name string
 		Args []string
 	}

@@ -1,0 +1,28 @@
+probe:
+  blackbox: {url: "http://blackbox:9115"}
+acme: {email: admin@example.com}
+dns:
+  default_provider: selectelv2
+  accounts:
+    cf-client:
+      provider: cloudflare
+      env: {CF_DNS_API_TOKEN: CF_CLIENT_TOKEN}
+    selectel-b:
+      provider: selectelv2
+      env: {SELECTELV2_USERNAME: SEL_B_USER, SELECTELV2_PASSWORD: SEL_B_PASSWORD}
+      vars: {SELECTELV2_ACCOUNT_ID: "123456", SELECTELV2_PROJECT_ID: "p-1"}
+certificates:
+  - name: main
+    domains: [example.com]
+    probe_targets: ["example.com:443"]
+    targets: [{host: web1, user: deploy, integration: nginx, nginx: {cert_path: /a.crt, key_path: /a.key}}]
+  - name: client
+    domains: [client.example.org]
+    dns_account: cf-client
+    probe_targets: ["client.example.org:443"]
+    targets: [{host: web1, user: deploy, integration: nginx, nginx: {cert_path: /b.crt, key_path: /b.key}}]
+  - name: other-selectel
+    domains: [b.example.net]
+    dns_account: selectel-b
+    probe_targets: ["b.example.net:443"]
+    targets: [{host: web1, user: deploy, integration: nginx, nginx: {cert_path: /c.crt, key_path: /c.key}}]

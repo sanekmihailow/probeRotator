@@ -70,6 +70,32 @@ the stored certificate instead of issuing a new one, to stay within Let's Encryp
 Provider credentials are environment variables named as in lego: `lego dnshelp --code selectelv2`. For Selectel use
 `selectelv2`: lego marks `selectel`, the legacy Selectel DNS API, as deprecated.
 
+### DNS accounts
+
+The environment above is the global account. When domains live in other Selectel or Cloudflare accounts, describe
+those accounts in the config and point certificates to them:
+
+```yaml
+dns:
+  default_provider: selectelv2          # global: credentials from SELECTELV2_* in the environment
+  accounts:
+    cf-client:
+      provider: cloudflare
+      env: {CF_DNS_API_TOKEN: CF_CLIENT_TOKEN}          # lego variable: env var holding the secret
+    selectel-b:
+      provider: selectelv2
+      env: {SELECTELV2_USERNAME: SEL_B_USER, SELECTELV2_PASSWORD: SEL_B_PASSWORD}
+      vars: {SELECTELV2_ACCOUNT_ID: "123456", SELECTELV2_PROJECT_ID: "project-uuid"}   # plain values
+certificates:
+  - name: client-site
+    dns_account: cf-client
+```
+
+Secrets stay in env vars, the config only names them. An account defines its provider settings completely: the global
+variables of that provider are not used for its certificates, so a global token never mixes with an account's key
+(`lego-cli` removes the variables `lego dnshelp` lists for the provider from the environment of lego, `lego-lib` clears
+them while the provider is made). `validate`, `run` and `daemon` check at start that every account has its env vars set.
+
 ## Delivery
 
 - **ssh**: proberotator connects to the server (key auth, `known_hosts` is checked), stages the files in a temp dir,

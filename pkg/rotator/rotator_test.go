@@ -301,3 +301,36 @@ func TestRotator_OneFailureDoesNotStopOthers(t *testing.T) {
 	require.Len(t, results, 2)
 	assert.Equal(t, ActionIssued, results[1].Action)
 }
+
+func TestRotator_DNSAccount(t *testing.T) {
+	dns := config.DNS{DefaultProvider: "selectelv2", Accounts: map[string]config.DNSAccount{
+		"cf-client": {Provider: "cloudflare", Env: map[string]string{"CF_DNS_API_TOKEN": "CF_CLIENT_TOKEN"}}}}
+	cert := testCert(nil)
+	cert.DNSProvider, cert.DNSAccount = "", "cf-client"
+
+	t.Run("account settings reach the issuer", func(t *testing.T) {
+		t.Setenv("CF_CLIENT_TOKEN", "client-token")
+		e := newEnv(t, map[string]int{"example.com:443": 3, "www.example.com:443": 3}, nil, nil)
+		r := e.rotator(cert)
+		r.DNS = dns
+		_, err := r.Run(t.Context())
+		require.NoError(t, err)
+		require.Len(t, e.issuer.IssueCalls(), 1)
+		req := e.issuer.IssueCalls()[0].Req
+		assert.Equal(t, "cloudflare", req.Provider)
+		assert.Equal(t, "cf-client", req.Account)
+		assert.Equal(t, map[string]string{"CF_DNS_API_TOKEN": "client-token"}, req.Env)
+	})
+
+	t.Run("empty account secret issues nothing", func(t *testing.T) {
+		t.Setenv("CF_CLIENT_TOKEN", "")
+		e := newEnv(t, map[string]int{"example.com:443": 3, "www.example.com:443": 3}, nil, nil)
+		r := e.rotator(cert)
+		r.DNS = dns
+		results, err := r.Run(t.Context())
+		require.ErrorContains(t, err, "dns account cf-client: empty env vars")
+		assert.Equal(t, ActionFailed, results[0].Action)
+		assert.Empty(t, e.issuer.IssueCalls())
+		assert.Empty(t, e.deployer.DeployCalls())
+	})
+}
