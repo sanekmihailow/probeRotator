@@ -74,11 +74,12 @@ Provider credentials are environment variables named as in lego: `lego dnshelp -
 | `apache`  | pem files (optional `chain_path`), `apachectl configtest`, `systemctl reload apache2` |
 | `caddy`   | pem files, `systemctl reload caddy` |
 | `traefik` | pem files, nothing else: the file provider watches them |
-| `tomcat`  | pem files for `SSLHostConfig`, `systemctl restart tomcat` |
+| `tomcat`  | pem files for `SSLHostConfig` and/or a keystore: `pkcs12`, `pkcs12-legacy` (old JVMs) or `jks`; `systemctl restart tomcat` |
 | `docker`  | pem files in a dir mounted into the container, `docker restart <container>` |
 | `kubernetes` | `kubernetes.io/tls` secret via `kubectl apply --server-side`, optional `rollout restart` |
 
-`test_cmd` and `reload_cmd` override the defaults, `-` turns a command off. Examples are in
+`test_cmd` and `reload_cmd` override the defaults, `-` turns a command off. Tomcat keystores are built by proberotator
+itself, no JDK or keytool on the server; the password comes from the env var named in `keystore_password_env`. Examples are in
 [deployments/config.example.yml](deployments/config.example.yml).
 
 ## Metrics

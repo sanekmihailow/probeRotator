@@ -10,11 +10,13 @@ require (
 	github.com/go-pkgz/routegroup v1.6.3
 	github.com/jessevdk/go-flags v1.6.1
 	github.com/moby/moby/api v1.56.1
+	github.com/pavlo-v-chernykh/keystore-go/v4 v4.6.0
 	github.com/pkg/sftp v1.13.13
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	golang.org/x/crypto v0.62.0
 	gopkg.in/yaml.v3 v3.0.1
+	software.sslmate.com/src/go-pkcs12 v0.8.0
 )
 
 require (
@@ -74,5 +76,4 @@ require (
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
-	software.sslmate.com/src/go-pkcs12 v0.7.4 // indirect
 )

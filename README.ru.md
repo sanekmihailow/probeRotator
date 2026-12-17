@@ -75,11 +75,13 @@ proberotator доставляет сохранённый сертификат и
 | `apache`  | PEM-файлы (по желанию `chain_path`), `apachectl configtest`, `systemctl reload apache2` |
 | `caddy`   | PEM-файлы, `systemctl reload caddy` |
 | `traefik` | PEM-файлы и всё: file provider сам следит за ними |
-| `tomcat`  | PEM-файлы для `SSLHostConfig`, `systemctl restart tomcat` |
+| `tomcat`  | PEM-файлы для `SSLHostConfig` и/или хранилище ключей: `pkcs12`, `pkcs12-legacy` (старые JVM) или `jks`; `systemctl restart tomcat` |
 | `docker`  | PEM-файлы в папке, примонтированной в контейнер, `docker restart <container>` |
 | `kubernetes` | Secret `kubernetes.io/tls` через `kubectl apply --server-side`, по желанию `rollout restart` |
 
-`test_cmd` и `reload_cmd` заменяют команды по умолчанию, `-` отключает команду. Примеры в
+`test_cmd` и `reload_cmd` заменяют команды по умолчанию, `-` отключает команду. Хранилище ключей для Tomcat
+собирает сам proberotator, JDK и keytool на сервере не нужны; пароль берётся из переменной, имя которой указано в
+`keystore_password_env`. Примеры в
 [deployments/config.example.yml](deployments/config.example.yml).
 
 ## Метрики

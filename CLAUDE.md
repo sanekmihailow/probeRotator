@@ -28,7 +28,8 @@ pkg/config/            yaml config, strict decoding (unknown keys fail), default
 pkg/bundle/            Bundle (cert, key, not_after, fingerprint), Leaf, DaysLeft, SameDomains, SelfSigned for tests
 pkg/executor/          Interface; Local (agent) and Remote (ssh + sftp, known_hosts required unless explicitly disabled)
 pkg/integration/       Interface{Deploy}; Executor consumer interface + mocks/; files.go: one file installer, presets per
-                       service (filePresets); kubernetes.go: secret via kubectl, server-side apply
+                       service (filePresets); tomcat.go + keystore.go: pem and/or pkcs12 / pkcs12-legacy / jks built
+                       in go (go-pkcs12, keystore-go); kubernetes.go: secret via kubectl, server-side apply
 pkg/probe/             Blackbox (/probe, text format) and Prometheus (/api/v1/query); retries via repeater, ErrNoExpiry is final
 pkg/store/             <dir>/certs/<name>/{fullchain,chain,key}.pem + meta.json (written last, holds fingerprint and pending targets), flock
 pkg/acme/              CLI (runs `lego run ...`, reads <path>/certificates/<name>.{crt,key,issuer.crt}, checks version and
@@ -47,7 +48,7 @@ Commands: `validate` (config summary, dns provider credentials), `check` (probe,
 changes nothing), `run` (one renewal cycle: `--dry-run`, `--force`, `--cert name`; storage via `--storage`/`PROBEROTATOR_STORAGE`),
 `daemon` (cycles every `--interval`, holds the storage lock, serves the api), `agent` (pull on a target host, `--once`).
 
-Planned, see `.md/PLAN_0.md`: Dockerfile, ci, tomcat pkcs12 keystores if needed.
+Planned, see `.md/PLAN_0.md`: Dockerfile, ci.
 
 ### Key rules of the domain
 
@@ -74,6 +75,8 @@ Planned, see `.md/PLAN_0.md`: Dockerfile, ci, tomcat pkcs12 keystores if needed.
   (providers accept alternative credential sets and aliases)
 - container tests (pebble, ssh) are skipped with `go test -short`; lego-cli tests need the lego binary from
   `PROBEROTATOR_TEST_LEGO` or PATH and are skipped without it
+- tomcat keystores: idempotency reads the keystore back with its password; the password env is read where the deploy
+  runs (rotator for ssh targets, agent for agent targets); keytool test checks the files with real java
 - kubernetes secrets are applied with `--server-side`: client-side apply copies the private key into the
   last-applied-configuration annotation
 - yaml holds structured data only (probe, acme, dns, certificates); scalar runtime settings are flags with env vars

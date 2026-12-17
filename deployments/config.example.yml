@@ -82,6 +82,19 @@ certificates:
 #          kubectl: kubectl --kubeconfig /etc/proberotator/kubeconfig
 #          restart: [deployment/web]
 #
-# caddy (reload: systemctl reload caddy) and tomcat (reload: systemctl restart tomcat, pem
-# files in SSLHostConfig/Certificate) look like nginx. test_cmd or reload_cmd "-" turns the
-# default command off.
+#      - host: app1.example.com
+#        user: deploy
+#        integration: tomcat         # reload: systemctl restart tomcat
+#        tomcat:
+#          # pem files for SSLHostConfig/Certificate (tomcat 8.5+), a keystore, or both
+#          # cert_path: /opt/tomcat/conf/example.com.crt
+#          # key_path: /opt/tomcat/conf/example.com.key
+#          keystore_path: /opt/tomcat/conf/example.com.p12
+#          keystore_type: pkcs12      # pkcs12 (java 8u301+, 11.0.12+, 17+), pkcs12-legacy, jks
+#          keystore_password_env: TOMCAT_KEYSTORE_PASSWORD
+#          # keystore_alias: tomcat   # jks only
+#          owner: tomcat:tomcat
+#          sudo: true
+#
+# caddy (reload: systemctl reload caddy) looks like nginx. test_cmd or reload_cmd "-" turns
+# the default command off.

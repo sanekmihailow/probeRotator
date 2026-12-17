@@ -73,6 +73,10 @@ func Fingerprint(certPEM []byte) (string, error) {
 	return fingerprint(leaf), nil
 }
 
+// FingerprintOf returns the sha256 fingerprint of a parsed certificate, the same value as
+// Bundle.Fingerprint.
+func FingerprintOf(c *x509.Certificate) string { return fingerprint(c) }
+
 func fingerprint(c *x509.Certificate) string {
 	sum := sha256.Sum256(c.Raw)
 	return hex.EncodeToString(sum[:])

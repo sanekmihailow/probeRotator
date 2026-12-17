@@ -48,10 +48,12 @@ var filePresets = map[string]fileDefaults{
 // skipCmd in test_cmd or reload_cmd turns the default command off.
 const skipCmd = "-"
 
-// Files installs pem files for a service.
+// Files installs pem files, and for tomcat optionally a java keystore, for a service.
 type Files struct {
-	kind string
-	opts FileOptions
+	kind         string
+	opts         FileOptions
+	keystore     *keystoreSpec // tomcat only, nil when no keystore is configured
+	keystorePath string
 }
 
 // newFiles validates options and fills the defaults of the integration kind.
@@ -60,18 +62,25 @@ func newFiles(kind string, opts FileOptions) (*Files, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown file integration %q", kind)
 	}
-	if !path.IsAbs(opts.CertPath) || !path.IsAbs(opts.KeyPath) {
-		return nil, fmt.Errorf("%s: cert_path and key_path must be absolute paths", kind)
-	}
-	if opts.ChainPath != "" && !path.IsAbs(opts.ChainPath) {
-		return nil, fmt.Errorf("%s: chain_path must be an absolute path", kind)
-	}
-	if opts.CertPath == opts.KeyPath || (opts.ChainPath != "" && (opts.ChainPath == opts.CertPath || opts.ChainPath == opts.KeyPath)) {
-		return nil, fmt.Errorf("%s: cert_path, key_path and chain_path must differ", kind)
+	if err := checkPEMPaths(kind, opts); err != nil {
+		return nil, err
 	}
 	opts.TestCmd = withDefault(opts.TestCmd, def.test)
 	opts.ReloadCmd = withDefault(opts.ReloadCmd, def.reload)
 	return &Files{kind: kind, opts: opts}, nil
+}
+
+func checkPEMPaths(kind string, opts FileOptions) error {
+	if !path.IsAbs(opts.CertPath) || !path.IsAbs(opts.KeyPath) {
+		return fmt.Errorf("%s: cert_path and key_path must be absolute paths", kind)
+	}
+	if opts.ChainPath != "" && !path.IsAbs(opts.ChainPath) {
+		return fmt.Errorf("%s: chain_path must be an absolute path", kind)
+	}
+	if opts.CertPath == opts.KeyPath || (opts.ChainPath != "" && (opts.ChainPath == opts.CertPath || opts.ChainPath == opts.KeyPath)) {
+		return fmt.Errorf("%s: cert_path, key_path and chain_path must differ", kind)
+	}
+	return nil
 }
 
 // NewNginx makes the nginx integration.
@@ -111,8 +120,16 @@ type installFile struct {
 // reloads the service on success. It does nothing if the same certificate is already in place.
 func (f *Files) Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (bool, error) {
 	if f.isCurrent(ctx, ex, b.Fingerprint) {
-		log.Printf("[DEBUG] %s: %s already has fingerprint %s", f.kind, f.opts.CertPath, short(b.Fingerprint))
+		log.Printf("[DEBUG] %s: already has fingerprint %s", f.kind, short(b.Fingerprint))
 		return false, nil
+	}
+	var keystoreData []byte
+	if f.keystore != nil {
+		data, err := f.keystore.encode(b)
+		if err != nil {
+			return false, fmt.Errorf("%s: %w", f.kind, err)
+		}
+		keystoreData = data
 	}
 
 	tmp, err := ex.Run(ctx, "mktemp -d /tmp/proberotator.XXXXXX")
@@ -126,12 +143,17 @@ func (f *Files) Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (bool,
 		}
 	}()
 
-	files := []installFile{
-		{dst: f.opts.CertPath, staged: tmp + "/cert.pem", data: b.Cert, mode: "0644"},
-		{dst: f.opts.KeyPath, staged: tmp + "/key.pem", data: b.Key, mode: "0600"},
+	var files []installFile
+	if f.opts.CertPath != "" {
+		files = append(files,
+			installFile{dst: f.opts.CertPath, staged: tmp + "/cert.pem", data: b.Cert, mode: "0644"},
+			installFile{dst: f.opts.KeyPath, staged: tmp + "/key.pem", data: b.Key, mode: "0600"})
 	}
 	if f.opts.ChainPath != "" {
 		files = append(files, installFile{dst: f.opts.ChainPath, staged: tmp + "/chain.pem", data: b.Issuer, mode: "0644"})
+	}
+	if f.keystore != nil {
+		files = append(files, installFile{dst: f.keystorePath, staged: tmp + "/keystore", data: keystoreData, mode: "0600"})
 	}
 	if err := f.stage(ctx, ex, files); err != nil {
 		return false, err
@@ -151,19 +173,39 @@ func (f *Files) Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (bool,
 			return false, fmt.Errorf("failed to reload %s: %w", f.kind, err)
 		}
 	}
+	dsts := make([]string, 0, len(files))
+	for _, file := range files {
+		dsts = append(dsts, file.dst)
+	}
 	log.Printf("[INFO] %s: installed %s (fingerprint %s, valid until %s)",
-		f.kind, f.opts.CertPath, short(b.Fingerprint), b.NotAfter.Format("2006-01-02"))
+		f.kind, strings.Join(dsts, ", "), short(b.Fingerprint), b.NotAfter.Format("2006-01-02"))
 	return true, nil
 }
 
-// isCurrent reports whether cert_path already holds the certificate with this fingerprint.
+// isCurrent reports whether every configured output, the pem cert and the keystore, already
+// holds the certificate with this fingerprint.
 func (f *Files) isCurrent(ctx context.Context, ex Executor, fingerprint string) bool {
-	current, err := f.run(ctx, ex, "cat "+executor.Quote(f.opts.CertPath))
-	if err != nil {
+	if f.opts.CertPath != "" && f.fileFingerprint(ctx, ex, f.opts.CertPath, bundle.Fingerprint) != fingerprint {
 		return false
 	}
-	fp, err := bundle.Fingerprint([]byte(current))
-	return err == nil && fp == fingerprint
+	if f.keystore != nil && f.fileFingerprint(ctx, ex, f.keystorePath, f.keystore.fingerprint) != fingerprint {
+		return false
+	}
+	return true
+}
+
+// fileFingerprint reads a file on the host and extracts the certificate fingerprint from it,
+// empty when the file is missing or can't be parsed.
+func (f *Files) fileFingerprint(ctx context.Context, ex Executor, file string, parse func([]byte) (string, error)) string {
+	data, err := f.run(ctx, ex, "cat "+executor.Quote(file))
+	if err != nil {
+		return ""
+	}
+	fp, err := parse([]byte(data))
+	if err != nil {
+		return ""
+	}
+	return fp
 }
 
 // stage writes files to the staging dir and installs them next to the live ones as *.new,

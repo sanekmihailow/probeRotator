@@ -40,7 +40,7 @@ type Config struct {
 	Apache     *FileOptions       `yaml:"apache"`
 	Caddy      *FileOptions       `yaml:"caddy"`
 	Traefik    *FileOptions       `yaml:"traefik"`
-	Tomcat     *FileOptions       `yaml:"tomcat"`
+	Tomcat     *TomcatOptions     `yaml:"tomcat"`
 	Docker     *DockerOptions     `yaml:"docker"`
 	Kubernetes *KubernetesOptions `yaml:"kubernetes"`
 }
@@ -66,6 +66,8 @@ func New(c Config) (Interface, error) {
 		return NewDocker(*c.Docker)
 	case "kubernetes":
 		return NewKubernetes(*c.Kubernetes)
+	case "tomcat":
+		return NewTomcat(*c.Tomcat)
 	}
 	return newFiles(c.Type, *c.fileOptions())
 }
@@ -102,8 +104,6 @@ func (c Config) fileOptions() *FileOptions {
 		return c.Caddy
 	case "traefik":
 		return c.Traefik
-	case "tomcat":
-		return c.Tomcat
 	}
 	return c.Nginx
 }
