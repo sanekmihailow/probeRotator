@@ -218,6 +218,20 @@ rm /tmp/tls.key /tmp/tls.crt
 Затем добавьте сертификат в `agent.yml` из ConfigMap (`namespace: shop`, `secret: shop-example-com-tls`), а на
 rotator — цель `transport: agent` с `agent_id` и `token_env` этого агента.
 
+## История
+
+`run` и `daemon` ведут журнал изменений в `<storage>/history.jsonl`, по одному JSON-объекту на строку: `issued`
+(сколько дней оставалось у отдаваемого сертификата, DNS-провайдер и аккаунт), `issue_failed`, `deployed` и
+`deploy_failed` по каждому хосту, `redeployed` (доставлен сохранённый сертификат новее отдаваемого) и `agent_fetched`,
+когда агент забрал сертификат у daemon. Хост, где сертификат уже стоял, цикл без изменений и `--dry-run` ничего не
+пишут, так что файл растёт только при реальных изменениях. Ошибки записываются без секретов.
+
+```sh
+proberotator history                          # последние 50 событий
+proberotator history --cert example --since 30d
+proberotator history --since 2026-12-01 --limit 0 --json
+```
+
 ## Метрики
 
 `daemon` отдаёт на `/metrics`: `proberotator_cert_days_left`, `proberotator_cert_threshold_days`,

@@ -19,10 +19,18 @@ import (
 
 	"github.com/sanekmihailow/proberotator/pkg/bundle"
 	"github.com/sanekmihailow/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/history"
 	"github.com/sanekmihailow/proberotator/pkg/store"
 )
 
 //go:generate moq -out mocks/cert_store.go -pkg mocks -skip-ensure -fmt goimports . CertStore
+
+//go:generate moq -out mocks/history.go -pkg mocks -skip-ensure -fmt goimports . History
+
+// History records agent fetches.
+type History interface {
+	Record(events ...history.Event) error
+}
 
 // CertStore reads issued certificates.
 type CertStore interface {
@@ -43,6 +51,7 @@ type Server struct {
 	Certificates   []config.Certificate
 	Store          CertStore
 	Metrics        io.WriterTo
+	History        History // optional, records certificates fetched by agents
 	Version        string
 
 	agents map[string][]agentToken // certificate name -> agents allowed to fetch it
@@ -157,6 +166,13 @@ func (s *Server) getCert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("[INFO] %s: agent %s from %s fetched fingerprint %s", name, agent, r.RemoteAddr, shortFP(b.Fingerprint))
+	if s.History != nil {
+		ev := history.Event{Cert: name, Action: history.ActionAgentFetched, Target: "agent:" + agent, Fingerprint: b.Fingerprint,
+			NotAfter: b.NotAfter}
+		if err := s.History.Record(ev); err != nil {
+			log.Printf("[WARN] failed to record history: %v", err)
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(b); err != nil {
 		log.Printf("[WARN] %s: failed to send to agent %s: %v", name, agent, err)

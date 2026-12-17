@@ -10,6 +10,7 @@ import (
 
 	"github.com/sanekmihailow/proberotator/pkg/config"
 	"github.com/sanekmihailow/proberotator/pkg/deliver"
+	"github.com/sanekmihailow/proberotator/pkg/history"
 	"github.com/sanekmihailow/proberotator/pkg/rotator"
 	"github.com/sanekmihailow/proberotator/pkg/store"
 )
@@ -76,6 +77,7 @@ func newRotator(conf *config.Config, certs []config.Certificate, st *store.Store
 		Issuer:          issuer,
 		Deployer:        &deliver.Pusher{},
 		Store:           st,
+		History:         history.New(st.Dir()),
 	}
 }
 

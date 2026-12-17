@@ -15,6 +15,7 @@ import (
 	"github.com/sanekmihailow/proberotator/pkg/bundle"
 	"github.com/sanekmihailow/proberotator/pkg/config"
 	"github.com/sanekmihailow/proberotator/pkg/deliver/mocks"
+	"github.com/sanekmihailow/proberotator/pkg/history"
 	"github.com/sanekmihailow/proberotator/pkg/store"
 )
 
@@ -156,4 +157,36 @@ func TestServer_RunStopsOnCancel(t *testing.T) {
 	go func() { done <- s.Run(ctx) }()
 	cancel()
 	require.NoError(t, <-done, "canceled server stops without error")
+}
+
+func TestServer_RecordsAgentFetches(t *testing.T) {
+	t.Setenv("TOKEN_WEB2", "token-of-web2-agent")
+	t.Setenv("TOKEN_WEB3", "token-of-web3-agent")
+	t.Setenv("TOKEN_WEB4", "token-of-web4-agent")
+	b := testBundle(t)
+	st := &mocks.CertStoreMock{LoadFunc: func(string) (bundle.Bundle, store.Meta, error) { return b, store.Meta{}, nil }}
+	var events []history.Event
+	hist := &mocks.HistoryMock{RecordFunc: func(ev ...history.Event) error { events = append(events, ev...); return nil }}
+	s := Server{Certificates: agentCerts(), Store: st, AllowPlainHTTP: true, History: hist}
+	require.NoError(t, s.Init())
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+
+	get := func(etag string) int {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+"/v1/certs/example", http.NoBody)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer token-of-web3-agent")
+		if etag != "" {
+			req.Header.Set("If-None-Match", etag)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	assert.Equal(t, http.StatusOK, get(""))
+	assert.Equal(t, http.StatusNotModified, get(`"`+b.Fingerprint+`"`))
+	require.Len(t, events, 1, "only a download is recorded, not an unchanged answer")
+	assert.Equal(t, history.Event{Cert: "example", Action: history.ActionAgentFetched, Target: "agent:web3",
+		Fingerprint: b.Fingerprint, NotAfter: b.NotAfter}, events[0])
 }

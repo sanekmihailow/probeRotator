@@ -215,6 +215,20 @@ rm /tmp/tls.key /tmp/tls.crt
 Then add the certificate to `agent.yml` in the ConfigMap (`namespace: shop`, `secret: shop-example-com-tls`) and a
 target `transport: agent` with the agent's `agent_id` and `token_env` on the rotator.
 
+## History
+
+`run` and `daemon` keep a log of what changed in `<storage>/history.jsonl`, one json object per line: `issued` (with
+the days the served certificate had left, the dns provider and account), `issue_failed`, `deployed` and
+`deploy_failed` per target, `redeployed` (a stored certificate newer than the served one), and `agent_fetched` when an
+agent downloads a certificate from the daemon. A target that already had the certificate, a cycle with nothing to do
+and `--dry-run` add nothing, so the file grows only on real changes. Errors are recorded without secrets.
+
+```sh
+proberotator history                          # the last 50 events
+proberotator history --cert example --since 30d
+proberotator history --since 2026-12-01 --limit 0 --json
+```
+
 ## Metrics
 
 `daemon` serves on `/metrics`: `proberotator_cert_days_left`, `proberotator_cert_threshold_days`,

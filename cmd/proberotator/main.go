@@ -25,6 +25,7 @@ type options struct {
 	Run      runCmd      `command:"run" description:"run one renewal cycle: probe, issue when due, deploy"`
 	Daemon   daemonCmd   `command:"daemon" description:"run renewal cycles on an interval, serve /metrics and the agent api"`
 	Agent    agentCmd    `command:"agent" description:"on a target host: pull certificates from the daemon and install them"`
+	History  historyCmd  `command:"history" description:"show what was issued and deployed, from the history in the storage"`
 
 	Debug bool `long:"debug" env:"PROBEROTATOR_DEBUG" description:"debug logs: probe answers, stored state, commands on hosts, api calls, lego debug output"`
 }
@@ -91,6 +92,7 @@ func parseArgs(args []string) (*options, string, command, error) {
 		"run":      &opts.Run,
 		"daemon":   &opts.Daemon,
 		"agent":    &opts.Agent,
+		"history":  &opts.History,
 	}
 	cmd, ok := commands[p.Active.Name]
 	if !ok {

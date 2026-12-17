@@ -12,6 +12,7 @@ import (
 	"github.com/sanekmihailow/proberotator/pkg/acme"
 	"github.com/sanekmihailow/proberotator/pkg/bundle"
 	"github.com/sanekmihailow/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/history"
 	"github.com/sanekmihailow/proberotator/pkg/rotator/mocks"
 	"github.com/sanekmihailow/proberotator/pkg/store"
 )
@@ -63,11 +64,11 @@ func newEnv(t *testing.T, probeDays map[string]int, issueErr error, failDeploy m
 		}
 		return testBundle(t, now.AddDate(0, 0, 90)), nil
 	}}
-	e.deployer = &mocks.DeployerMock{DeployFunc: func(_ context.Context, _ config.Certificate, target config.Target, _ bundle.Bundle) error {
+	e.deployer = &mocks.DeployerMock{DeployFunc: func(_ context.Context, _ config.Certificate, target config.Target, _ bundle.Bundle) (bool, error) {
 		if failDeploy[target.ID()] {
-			return errors.New("ssh refused")
+			return false, errors.New("ssh refused")
 		}
-		return nil
+		return target.Transport != config.TransportAgent, nil
 	}}
 	e.store = &mocks.StoreMock{
 		LoadFunc: func(string) (bundle.Bundle, store.Meta, error) {
@@ -177,7 +178,9 @@ func TestRotator_FailedDeployStaysPendingAndIsRetried(t *testing.T) {
 	assert.Equal(t, []string{"web2"}, e.meta.Pending)
 
 	// next cycle: web2 is back, web1 now serves the new cert and the probe sees it
-	e.deployer.DeployFunc = func(context.Context, config.Certificate, config.Target, bundle.Bundle) error { return nil }
+	e.deployer.DeployFunc = func(context.Context, config.Certificate, config.Target, bundle.Bundle) (bool, error) {
+		return true, nil
+	}
 	probe["example.com:443"], probe["www.example.com:443"] = 90, 90
 	before := len(e.deployer.DeployCalls())
 
@@ -271,9 +274,9 @@ func TestRotator_Verify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			probe := map[string]int{"example.com:443": 3, "www.example.com:443": 3}
 			e := newEnv(t, probe, nil, nil)
-			e.deployer.DeployFunc = func(context.Context, config.Certificate, config.Target, bundle.Bundle) error {
+			e.deployer.DeployFunc = func(context.Context, config.Certificate, config.Target, bundle.Bundle) (bool, error) {
 				probe["example.com:443"], probe["www.example.com:443"] = tt.probeAfter, tt.probeAfter
-				return nil
+				return true, nil
 			}
 			cert := testCert(nil)
 			cert.Verify = true
@@ -332,5 +335,101 @@ func TestRotator_DNSAccount(t *testing.T) {
 		assert.Equal(t, ActionFailed, results[0].Action)
 		assert.Empty(t, e.issuer.IssueCalls())
 		assert.Empty(t, e.deployer.DeployCalls())
+	})
+}
+
+func TestRotator_History(t *testing.T) {
+	probe3 := map[string]int{"example.com:443": 3, "www.example.com:443": 3}
+	withHistory := func(r *Rotator) *[]history.Event {
+		var events []history.Event
+		r.History = &mocks.HistoryMock{RecordFunc: func(ev ...history.Event) error {
+			events = append(events, ev...)
+			return nil
+		}}
+		return &events
+	}
+	actions := func(events []history.Event) []string {
+		res := make([]string, 0, len(events))
+		for _, e := range events {
+			res = append(res, e.Action+":"+e.Target)
+		}
+		return res
+	}
+
+	t.Run("issue and deploys, one target failing", func(t *testing.T) {
+		e := newEnv(t, probe3, nil, map[string]bool{"web2": true})
+		r := e.rotator(testCert(nil))
+		events := withHistory(r)
+		_, _ = r.Run(t.Context())
+		assert.Equal(t, []string{"issued:", "deployed:web1", "deploy_failed:web2"}, actions(*events))
+		issued := (*events)[0]
+		assert.Equal(t, 3, *issued.DaysLeft)
+		assert.Equal(t, "selectel", issued.Provider)
+		assert.Equal(t, e.stored.Fingerprint, issued.Fingerprint)
+		assert.Equal(t, "ssh refused", (*events)[2].Error)
+	})
+
+	t.Run("failed issue", func(t *testing.T) {
+		e := newEnv(t, probe3, errors.New("rate limited"), nil)
+		r := e.rotator(testCert(nil))
+		events := withHistory(r)
+		_, _ = r.Run(t.Context())
+		require.Equal(t, []string{"issue_failed:"}, actions(*events))
+		assert.Contains(t, (*events)[0].Error, "rate limited")
+	})
+
+	t.Run("redeploy of a newer stored certificate", func(t *testing.T) {
+		e := newEnv(t, probe3, nil, nil)
+		fresh := testBundle(t, now.AddDate(0, 0, 80))
+		e.stored, e.meta = &fresh, store.Meta{Domains: fresh.Domains, NotAfter: fresh.NotAfter}
+		r := e.rotator(testCert(nil))
+		events := withHistory(r)
+		_, _ = r.Run(t.Context())
+		assert.Equal(t, []string{"redeployed:", "deployed:web1", "deployed:web2"}, actions(*events))
+	})
+
+	t.Run("a target that already has the certificate is not recorded", func(t *testing.T) {
+		e := newEnv(t, probe3, nil, nil)
+		fresh := testBundle(t, now.AddDate(0, 0, 80))
+		e.stored, e.meta = &fresh, store.Meta{Domains: fresh.Domains, NotAfter: fresh.NotAfter}
+		e.deployer.DeployFunc = func(_ context.Context, _ config.Certificate, target config.Target, _ bundle.Bundle) (bool, error) {
+			return target.ID() == "web2", nil // web1 has it already
+		}
+		r := e.rotator(testCert(nil))
+		events := withHistory(r)
+		_, _ = r.Run(t.Context())
+		assert.Equal(t, []string{"redeployed:", "deployed:web2"}, actions(*events))
+	})
+
+	t.Run("agent target is recorded by the daemon, not here", func(t *testing.T) {
+		e := newEnv(t, probe3, nil, nil)
+		cert := testCert(nil)
+		cert.Targets = append(cert.Targets, config.Target{Transport: config.TransportAgent, AgentID: "k8s"})
+		r := e.rotator(cert)
+		events := withHistory(r)
+		_, _ = r.Run(t.Context())
+		assert.Equal(t, []string{"issued:", "deployed:web1", "deployed:web2"}, actions(*events))
+	})
+
+	t.Run("nothing to do and dry run record nothing", func(t *testing.T) {
+		e := newEnv(t, map[string]int{"example.com:443": 60, "www.example.com:443": 60}, nil, nil)
+		r := e.rotator(testCert(nil))
+		events := withHistory(r)
+		_, _ = r.Run(t.Context())
+		e2 := newEnv(t, probe3, nil, nil)
+		r2 := e2.rotator(testCert(nil))
+		r2.DryRun = true
+		r2.History = r.History
+		_, _ = r2.Run(t.Context())
+		assert.Empty(t, *events)
+	})
+
+	t.Run("a failing history doesn't fail the cycle", func(t *testing.T) {
+		e := newEnv(t, probe3, nil, nil)
+		r := e.rotator(testCert(nil))
+		r.History = &mocks.HistoryMock{RecordFunc: func(...history.Event) error { return errors.New("disk full") }}
+		results, err := r.Run(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, ActionIssued, results[0].Action)
 	})
 }

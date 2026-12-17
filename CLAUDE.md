@@ -19,7 +19,7 @@ Delivery is push over ssh/sftp, or pull by an agent running on the target host. 
 Integrations: nginx, apache, caddy, traefik, tomcat, docker, haproxy (pem files + test + reload presets; haproxy writes one
 file: full chain, then the key, 0600), kubernetes (tls secret).
 
-Task and plan: `.md/TASK_0.md`, `.md/PLAN_0.md` (not committed).
+Task, plan and backlog: `.md/TASK_0.md`, `.md/PLAN_0.md`, `.md/BACKLOG.md` (not committed); put ideas for later into the backlog.
 
 ## Architecture
 
@@ -40,6 +40,7 @@ pkg/deliver/           Pusher: ssh targets via executor.Remote + integration, ag
                        Server: daemon http api (GET /v1/certs/{name} bearer + etag, /metrics, /ping);
                        Agent: pulls with If-None-Match, rebuilds the bundle from pem, installs via executor.Local
 pkg/metrics/           tiny registry rendering the prometheus text format
+pkg/history/           append-only <storage>/history.jsonl of changes (issued, deployed, failures, agent fetches), Read with filters
 pkg/rotator/           one cycle per certificate; consumer interfaces Prober, Issuer, Deployer, Store + mocks/
 internal/sshtest/      openssh-server container with a sudo user, key and known_hosts, for tests
 internal/pebbletest/   pebble + challtestsrv containers, for tests
@@ -49,7 +50,8 @@ deployments/           blackbox.yml (tls_expiry module), config/agent/env exampl
 
 Commands: `validate` (config summary, dns provider credentials), `check` (probe, print days left and the decision,
 changes nothing), `run` (one renewal cycle: `--dry-run`, `--force`, `--cert name`; storage via `--storage`/`PROBEROTATOR_STORAGE`),
-`daemon` (cycles every `--interval`, holds the storage lock, serves the api), `agent` (pull on a target host, `--once`).
+`daemon` (cycles every `--interval`, holds the storage lock, serves the api), `agent` (pull on a target host, `--once`),
+`history` (events from `<storage>/history.jsonl`).
 
 Dockerfile: build with go, lego v5 release binary verified by checksum, alpine runtime (sh kept for lego exec scripts).
 CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary, mocks up to date, golangci-lint, image build.
@@ -65,6 +67,9 @@ CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary,
 - when the stored certificate expires later than the served one, it is redeployed instead of reissued; compare with the
   served expiry, not with the threshold: cas issue short-lived (6 day) certificates too
 - a stored certificate whose domains differ from the config is ignored, pending deploys of it are dropped
+- history records real changes only: `deployed` when the integration changed the target (Deployer returns changed),
+  no events for nothing-to-do cycles or `--dry-run`; agent targets are recorded by the daemon as `agent_fetched` on a
+  200; a failing history only logs a warning; never put secrets into events
 - dns provider credentials are checked at start (`validate`, `run`, `daemon`), not at renewal time
 - dns accounts (`dns.accounts`, certificate `dns_account`): a provider with its own credentials; `env` maps a lego
   variable to the env var holding the secret, `vars` holds plain values. An account replaces the provider's global

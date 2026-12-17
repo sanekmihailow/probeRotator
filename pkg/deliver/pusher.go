@@ -30,15 +30,16 @@ type Pusher struct {
 	Connect func(ctx context.Context, p executor.RemoteParams) (RemoteExecutor, error)
 }
 
-// Deploy delivers b to target and installs it with the target's integration.
-func (p *Pusher) Deploy(ctx context.Context, cert config.Certificate, target config.Target, b bundle.Bundle) error {
+// Deploy delivers b to target and installs it with the target's integration. changed is false
+// when the target already had the certificate, and for an agent target, which pulls it itself.
+func (p *Pusher) Deploy(ctx context.Context, cert config.Certificate, target config.Target, b bundle.Bundle) (bool, error) {
 	if target.Transport == config.TransportAgent {
 		log.Printf("[INFO] %s: %s will pull fingerprint %s from the rotator", cert.Name, target.ID(), shortFP(b.Fingerprint))
-		return nil
+		return false, nil
 	}
 	integ, err := integration.New(target.Config)
 	if err != nil {
-		return err
+		return false, err
 	}
 	params := executor.RemoteParams{
 		Host:                  target.Host,
@@ -58,7 +59,7 @@ func (p *Pusher) Deploy(ctx context.Context, cert config.Certificate, target con
 	}
 	ex, err := connect(ctx, params)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() {
 		if closeErr := ex.Close(); closeErr != nil {
@@ -68,12 +69,12 @@ func (p *Pusher) Deploy(ctx context.Context, cert config.Certificate, target con
 
 	changed, err := integ.Deploy(ctx, ex, b)
 	if err != nil {
-		return fmt.Errorf("%s on %s: %w", target.Type, target.ID(), err)
+		return false, fmt.Errorf("%s on %s: %w", target.Type, target.ID(), err)
 	}
 	if !changed {
 		log.Printf("[INFO] %s: %s already has fingerprint %s", cert.Name, target.ID(), shortFP(b.Fingerprint))
 	}
-	return nil
+	return changed, nil
 }
 
 func shortFP(fp string) string {

@@ -8,10 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **History of changes** in `<storage>/history.jsonl` and the `history` command (`--cert`, `--since 30d|12h|date`,
+  `--limit`, `--json`): `issued` with the days the served certificate had left and the dns provider and account,
+  `issue_failed`, `deployed` / `deploy_failed` per target, `redeployed`, and `agent_fetched` when an agent downloads a
+  certificate from the daemon. Only real changes are written: a target that already had the certificate, a cycle with
+  nothing to do and `--dry-run` add nothing. A failing history never fails a cycle.
 - Release workflow (`.github/workflows/release.yml`): a pushed `v*` tag makes a github release with `proberotator`
   binaries for linux and macos (amd64, arm64) in tar.gz archives with LICENSE, both READMEs and CHANGELOG,
   `checksums.txt` and the notes of that version taken from CHANGELOG.md; a tag without a CHANGELOG section fails the
   release. Run it by hand with a tag for releases tagged before the workflow existed.
+
+### Changed
+- GitHub Actions run on Node.js 24: `actions/checkout@v7`, `actions/setup-go@v7`, `golangci/golangci-lint-action@v9`,
+  `docker/setup-buildx-action@v4`, `docker/build-push-action@v7` (Node.js 20 actions are deprecated on the runners).
+- The deployer reports whether a target changed, so `deployed` means a real install, not a target that already had
+  the certificate.
 
 ## [0.1.0] - 2026-12-17
 

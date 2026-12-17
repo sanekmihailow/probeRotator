@@ -55,8 +55,9 @@ func (c *daemonCmd) run(ctx context.Context) error {
 	}()
 
 	reg := newMetrics()
+	r := newRotator(conf, conf.Certificates, st, issuer, c.RenewBeforeDays)
 	srv := &deliver.Server{Listen: c.Listen, TLSCert: c.TLSCert, TLSKey: c.TLSKey, AllowPlainHTTP: c.AllowPlainHTTP,
-		Certificates: conf.Certificates, Store: st, Metrics: reg, Version: revision}
+		Certificates: conf.Certificates, Store: st, Metrics: reg, History: r.History, Version: revision}
 	if err := srv.Init(); err != nil {
 		return err
 	}
@@ -65,7 +66,6 @@ func (c *daemonCmd) run(ctx context.Context) error {
 	srvErr := make(chan error, 1)
 	go func() { srvErr <- srv.Run(ctx) }()
 
-	r := newRotator(conf, conf.Certificates, st, issuer, c.RenewBeforeDays)
 	log.Printf("[INFO] daemon started, %d certificates, cycle every %s", len(conf.Certificates), c.Interval)
 	ticker := time.NewTicker(c.Interval)
 	defer ticker.Stop()

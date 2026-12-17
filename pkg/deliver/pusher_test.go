@@ -70,7 +70,7 @@ func TestPusher_Deploy(t *testing.T) {
 				return ex, nil
 			}}
 
-			err := p.Deploy(t.Context(), testCert, tt.target, b)
+			_, err := p.Deploy(t.Context(), testCert, tt.target, b)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 			} else {
@@ -94,7 +94,7 @@ func TestPusher_DeployPassesSSHParams(t *testing.T) {
 		got = rp
 		return nil, errors.New("stop here")
 	}}
-	_ = p.Deploy(t.Context(), testCert, target, testBundle(t))
+	_, _ = p.Deploy(t.Context(), testCert, target, testBundle(t))
 	assert.Equal(t, executor.RemoteParams{Host: "web1:2222", User: "deploy", KeyFile: "/keys/id",
 		KeyPassphrase: "secret", KnownHosts: "/keys/known_hosts"}, got)
 }
@@ -107,7 +107,9 @@ func TestPusher_DeployOverSSH(t *testing.T) {
 			TestCmd: "test -s /etc/nginx/ssl/example.crt", ReloadCmd: "touch /tmp/reloaded"}}}
 	b := testBundle(t)
 
-	require.NoError(t, (&Pusher{}).Deploy(t.Context(), testCert, target, b))
+	changed, err := (&Pusher{}).Deploy(t.Context(), testCert, target, b)
+	require.NoError(t, err)
+	assert.True(t, changed)
 
 	r, err := executor.Connect(t.Context(), executor.RemoteParams{Host: srv.Addr, User: srv.User, KeyFile: srv.KeyFile,
 		KnownHosts: srv.KnownHosts})

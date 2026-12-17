@@ -17,6 +17,7 @@ import (
 	"github.com/sanekmihailow/proberotator/internal/sshtest"
 	"github.com/sanekmihailow/proberotator/pkg/bundle"
 	"github.com/sanekmihailow/proberotator/pkg/executor"
+	"github.com/sanekmihailow/proberotator/pkg/history"
 	"github.com/sanekmihailow/proberotator/pkg/store"
 )
 
@@ -102,6 +103,16 @@ func runTwice(t *testing.T, c runCmd, storage string, srv sshtest.Server) {
 	assert.Equal(t, issued.Fingerprint, again.Fingerprint, "no second issue")
 	assert.Equal(t, meta.IssuedAt, metaAgain.IssuedAt)
 	assert.Equal(t, issued.Fingerprint, remoteFingerprint(t, srv))
+
+	events, err := history.New(storage).Read(history.Filter{})
+	require.NoError(t, err)
+	got := make([]string, 0, len(events))
+	for _, e := range events {
+		got = append(got, e.Action+":"+e.Target)
+	}
+	assert.Equal(t, []string{"issued:", "deployed:" + srv.Addr, "redeployed:"}, got,
+		"the host already has the certificate on the second run, nothing more is recorded")
+	assert.Equal(t, issued.Fingerprint, events[0].Fingerprint)
 }
 
 func remoteFingerprint(t *testing.T, srv sshtest.Server) string {

@@ -14,6 +14,7 @@ import (
 	"github.com/sanekmihailow/proberotator/pkg/acme"
 	"github.com/sanekmihailow/proberotator/pkg/bundle"
 	"github.com/sanekmihailow/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/history"
 	"github.com/sanekmihailow/proberotator/pkg/store"
 )
 
@@ -21,6 +22,7 @@ import (
 //go:generate moq -out mocks/issuer.go -pkg mocks -skip-ensure -fmt goimports . Issuer
 //go:generate moq -out mocks/deployer.go -pkg mocks -skip-ensure -fmt goimports . Deployer
 //go:generate moq -out mocks/store.go -pkg mocks -skip-ensure -fmt goimports . Store
+//go:generate moq -out mocks/history.go -pkg mocks -skip-ensure -fmt goimports . History
 
 // Prober reads the expiry of the certificate served at a target.
 type Prober interface {
@@ -34,7 +36,8 @@ type Issuer interface {
 
 // Deployer delivers a certificate to one target.
 type Deployer interface {
-	Deploy(ctx context.Context, cert config.Certificate, target config.Target, b bundle.Bundle) error
+	// Deploy installs b on target, changed is false when the target already had it
+	Deploy(ctx context.Context, cert config.Certificate, target config.Target, b bundle.Bundle) (changed bool, err error)
 }
 
 // Store keeps issued certificates and the targets they are not deployed to yet.
@@ -42,6 +45,11 @@ type Store interface {
 	Load(name string) (bundle.Bundle, store.Meta, error)
 	Save(b bundle.Bundle, issuedAt time.Time, pending []string) error
 	SetPending(name string, pending []string) error
+}
+
+// History records what the rotator changed.
+type History interface {
+	Record(events ...history.Event) error
 }
 
 // actions reported in Result
@@ -65,6 +73,7 @@ type Rotator struct {
 	Issuer   Issuer
 	Deployer Deployer
 	Store    Store
+	History  History          // optional, records issues and deploys
 	Now      func() time.Time // time.Now when nil
 }
 
@@ -136,6 +145,8 @@ func (r *Rotator) process(ctx context.Context, cert config.Certificate) Result {
 			cert.Name, res.DaysLeft, stored.NotAfter.Format(time.DateOnly))
 		res.Action = ActionRedeployed
 		if !r.DryRun {
+			r.record(history.Event{Cert: cert.Name, Action: history.ActionRedeployed, Fingerprint: stored.Fingerprint,
+				NotAfter: stored.NotAfter, DaysLeft: &res.DaysLeft})
 			r.deploy(ctx, cert, stored, targetIDs(cert.Targets), &res)
 		}
 		return res
@@ -153,24 +164,28 @@ func (r *Rotator) process(ctx context.Context, cert config.Certificate) Result {
 // Nothing is deployed when the issue fails.
 func (r *Rotator) issueAndDeploy(ctx context.Context, cert config.Certificate, res Result) Result {
 	log.Printf("[INFO] %s: %d days left, threshold %d, issuing", cert.Name, res.DaysLeft, res.Threshold)
-	env, err := cert.DNSEnv(r.DNS)
-	if err != nil {
+	issue := history.Event{Cert: cert.Name, DaysLeft: &res.DaysLeft, Provider: cert.Provider(r.DNS), Account: cert.DNSAccount}
+	fail := func(err error) Result {
+		issue.Action, issue.Error = history.ActionIssueFailed, err.Error()
+		r.record(issue)
 		res.Err = errors.Join(res.Err, err)
 		res.Action = ActionFailed
 		return res
 	}
+	env, err := cert.DNSEnv(r.DNS)
+	if err != nil {
+		return fail(err)
+	}
 	b, err := r.Issuer.Issue(ctx, acme.Request{Name: cert.Name, Domains: cert.Domains, Provider: cert.Provider(r.DNS),
 		Account: cert.DNSAccount, Env: env})
 	if err != nil {
-		res.Err = errors.Join(res.Err, fmt.Errorf("failed to issue: %w", err))
-		res.Action = ActionFailed
-		return res
+		return fail(fmt.Errorf("failed to issue: %w", err))
 	}
 	if err := r.Store.Save(b, r.now(), targetIDs(cert.Targets)); err != nil {
-		res.Err = errors.Join(res.Err, fmt.Errorf("failed to store issued certificate: %w", err))
-		res.Action = ActionFailed
-		return res
+		return fail(fmt.Errorf("issued %.12s, but failed to store it: %w", b.Fingerprint, err))
 	}
+	issue.Action, issue.Fingerprint, issue.NotAfter = history.ActionIssued, b.Fingerprint, b.NotAfter
+	r.record(issue)
 	res.Action = ActionIssued
 	if days := bundle.DaysLeft(b.NotAfter, r.now()); days <= res.Threshold {
 		log.Printf("[WARN] %s: the ca issued a certificate for %d days, not more than the threshold %d: "+
@@ -192,13 +207,23 @@ func (r *Rotator) deploy(ctx context.Context, cert config.Certificate, b bundle.
 		if !slices.Contains(ids, t.ID()) {
 			continue
 		}
-		if err := r.Deployer.Deploy(ctx, cert, t, b); err != nil {
+		ev := history.Event{Cert: cert.Name, Action: history.ActionDeployed, Target: t.ID(), Fingerprint: b.Fingerprint,
+			NotAfter: b.NotAfter}
+		changed, err := r.Deployer.Deploy(ctx, cert, t, b)
+		if err != nil {
 			log.Printf("[WARN] %s: deploy to %s failed, will retry next cycle: %v", cert.Name, t.ID(), err)
 			failed = append(failed, t.ID())
 			errs = append(errs, fmt.Errorf("deploy to %s: %w", t.ID(), err))
+			ev.Action, ev.Error = history.ActionDeployFailed, err.Error()
+			r.record(ev)
 			continue
 		}
 		res.Deployed = append(res.Deployed, t.ID())
+		// only a real install is recorded; an agent target gets the certificate when its agent
+		// fetches it, the daemon records that
+		if changed {
+			r.record(ev)
+		}
 	}
 	res.Failed = failed
 	if err := r.Store.SetPending(cert.Name, failed); err != nil {
@@ -234,6 +259,16 @@ func (r *Rotator) verify(ctx context.Context, cert config.Certificate, threshold
 	}
 	log.Printf("[INFO] %s: verified, probe sees the new certificate valid until %s", cert.Name, notAfter.Format(time.DateOnly))
 	return nil
+}
+
+// record writes events to the history; a failing history never fails the cycle.
+func (r *Rotator) record(events ...history.Event) {
+	if r.History == nil {
+		return
+	}
+	if err := r.History.Record(events...); err != nil {
+		log.Printf("[WARN] failed to record history: %v", err)
+	}
 }
 
 func (r *Rotator) now() time.Time {

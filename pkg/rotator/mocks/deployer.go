@@ -17,7 +17,7 @@ import (
 //
 //		// make and configure a mocked rotator.Deployer
 //		mockedDeployer := &DeployerMock{
-//			DeployFunc: func(ctx context.Context, cert config.Certificate, target config.Target, b bundle.Bundle) error {
+//			DeployFunc: func(ctx context.Context, cert config.Certificate, target config.Target, b bundle.Bundle) (bool, error) {
 //				panic("mock out the Deploy method")
 //			},
 //		}
@@ -28,7 +28,7 @@ import (
 //	}
 type DeployerMock struct {
 	// DeployFunc mocks the Deploy method.
-	DeployFunc func(ctx context.Context, cert config.Certificate, target config.Target, b bundle.Bundle) error
+	DeployFunc func(ctx context.Context, cert config.Certificate, target config.Target, b bundle.Bundle) (bool, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -48,7 +48,7 @@ type DeployerMock struct {
 }
 
 // Deploy calls DeployFunc.
-func (mock *DeployerMock) Deploy(ctx context.Context, cert config.Certificate, target config.Target, b bundle.Bundle) error {
+func (mock *DeployerMock) Deploy(ctx context.Context, cert config.Certificate, target config.Target, b bundle.Bundle) (bool, error) {
 	if mock.DeployFunc == nil {
 		panic("DeployerMock.DeployFunc: method is nil but Deployer.Deploy was just called")
 	}
