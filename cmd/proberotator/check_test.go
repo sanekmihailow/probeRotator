@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/itvolga/proberotator/pkg/config"
-	"github.com/itvolga/proberotator/pkg/probe"
+	"github.com/sanekmihailow/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/probe"
 )
 
 func TestCheckCmd(t *testing.T) {

@@ -16,7 +16,7 @@ import (
 
 	log "github.com/go-pkgz/lgr"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
 )
 
 //go:generate moq -out mocks/commander.go -pkg mocks -skip-ensure -fmt goimports . Commander

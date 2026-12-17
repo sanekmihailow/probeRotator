@@ -13,9 +13,9 @@ import (
 
 	log "github.com/go-pkgz/lgr"
 
-	"github.com/itvolga/proberotator/pkg/config"
-	"github.com/itvolga/proberotator/pkg/deliver"
-	"github.com/itvolga/proberotator/pkg/executor"
+	"github.com/sanekmihailow/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/deliver"
+	"github.com/sanekmihailow/proberotator/pkg/executor"
 )
 
 // agentCmd runs on a target host: pulls certificates from the rotator daemon and installs

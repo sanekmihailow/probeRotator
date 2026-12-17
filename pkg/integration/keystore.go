@@ -12,7 +12,7 @@ import (
 	"github.com/pavlo-v-chernykh/keystore-go/v4"
 	"software.sslmate.com/src/go-pkcs12"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
 )
 
 // keystore types

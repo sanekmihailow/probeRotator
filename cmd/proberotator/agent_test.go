@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
-	"github.com/itvolga/proberotator/pkg/store"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/store"
 )
 
 // TestAgentCmd_FromDaemonOverTLS starts the daemon with https and a certificate already in

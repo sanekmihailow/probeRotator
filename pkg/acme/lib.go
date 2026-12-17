@@ -28,7 +28,7 @@ import (
 	"github.com/go-acme/lego/v5/registration"
 	log "github.com/go-pkgz/lgr"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
 )
 
 var keyTypes = map[string]certcrypto.KeyType{

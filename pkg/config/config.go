@@ -15,7 +15,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/itvolga/proberotator/pkg/integration"
+	"github.com/sanekmihailow/proberotator/pkg/integration"
 )
 
 // transports supported by deploy targets

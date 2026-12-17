@@ -9,9 +9,9 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
-	"github.com/itvolga/proberotator/pkg/config"
-	"github.com/itvolga/proberotator/pkg/probe"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/probe"
 )
 
 //go:generate moq -out prober_mock_test.go -skip-ensure -fmt goimports . prober

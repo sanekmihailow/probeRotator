@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/itvolga/proberotator/internal/sshtest"
+	"github.com/sanekmihailow/proberotator/internal/sshtest"
 )
 
 func TestRemote(t *testing.T) {

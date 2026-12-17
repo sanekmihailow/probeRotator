@@ -17,9 +17,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/itvolga/proberotator/pkg/metrics"
-	"github.com/itvolga/proberotator/pkg/rotator"
-	"github.com/itvolga/proberotator/pkg/store"
+	"github.com/sanekmihailow/proberotator/pkg/metrics"
+	"github.com/sanekmihailow/proberotator/pkg/rotator"
+	"github.com/sanekmihailow/proberotator/pkg/store"
 )
 
 func TestDaemonCmd(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"path"
 	"slices"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
 )
 
 // TomcatOptions installs pem files for SSLHostConfig (tomcat 8.5+), a java keystore for

@@ -11,12 +11,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/itvolga/proberotator/internal/sshtest"
-	"github.com/itvolga/proberotator/pkg/bundle"
-	"github.com/itvolga/proberotator/pkg/config"
-	"github.com/itvolga/proberotator/pkg/deliver/mocks"
-	"github.com/itvolga/proberotator/pkg/executor"
-	"github.com/itvolga/proberotator/pkg/integration"
+	"github.com/sanekmihailow/proberotator/internal/sshtest"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/deliver/mocks"
+	"github.com/sanekmihailow/proberotator/pkg/executor"
+	"github.com/sanekmihailow/proberotator/pkg/integration"
 )
 
 var testCert = config.Certificate{Name: "example", Domains: []string{"example.com"}}

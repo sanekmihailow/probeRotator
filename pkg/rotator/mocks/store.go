@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
-	"github.com/itvolga/proberotator/pkg/store"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/store"
 )
 
 // StoreMock is a mock implementation of rotator.Store.

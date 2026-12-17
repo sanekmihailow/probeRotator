@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/itvolga/proberotator/internal/pebbletest"
-	"github.com/itvolga/proberotator/internal/sshtest"
-	"github.com/itvolga/proberotator/pkg/bundle"
-	"github.com/itvolga/proberotator/pkg/executor"
-	"github.com/itvolga/proberotator/pkg/store"
+	"github.com/sanekmihailow/proberotator/internal/pebbletest"
+	"github.com/sanekmihailow/proberotator/internal/sshtest"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/executor"
+	"github.com/sanekmihailow/proberotator/pkg/store"
 )
 
 // TestRun_EndToEnd runs the real run command with both issuers: a blackbox stub reports 2 days

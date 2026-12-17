@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/itvolga/proberotator/pkg/integration"
+	"github.com/sanekmihailow/proberotator/pkg/integration"
 )
 
 // Agent is the config of the pull agent running on a target host.

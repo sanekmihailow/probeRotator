@@ -17,7 +17,7 @@ import (
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 	"github.com/testcontainers/testcontainers-go/wait"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
 )
 
 // containerExecutor runs commands inside a container, here the k3s node with its kubectl.

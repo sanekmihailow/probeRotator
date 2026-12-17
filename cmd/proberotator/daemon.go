@@ -7,11 +7,11 @@ import (
 
 	log "github.com/go-pkgz/lgr"
 
-	"github.com/itvolga/proberotator/pkg/config"
-	"github.com/itvolga/proberotator/pkg/deliver"
-	"github.com/itvolga/proberotator/pkg/metrics"
-	"github.com/itvolga/proberotator/pkg/rotator"
-	"github.com/itvolga/proberotator/pkg/store"
+	"github.com/sanekmihailow/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/deliver"
+	"github.com/sanekmihailow/proberotator/pkg/metrics"
+	"github.com/sanekmihailow/proberotator/pkg/rotator"
+	"github.com/sanekmihailow/proberotator/pkg/store"
 )
 
 // daemonCmd runs renewal cycles on an interval and serves metrics and the agent api.

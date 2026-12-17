@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
-	"github.com/itvolga/proberotator/pkg/executor"
-	"github.com/itvolga/proberotator/pkg/integration/mocks"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/executor"
+	"github.com/sanekmihailow/proberotator/pkg/integration/mocks"
 )
 
 func TestFiles_Deploy(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/itvolga/proberotator/pkg/integration/mocks"
+	"github.com/sanekmihailow/proberotator/pkg/integration/mocks"
 )
 
 func TestKubernetes_Deploy(t *testing.T) {

@@ -6,8 +6,8 @@ package mocks
 import (
 	"sync"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
-	"github.com/itvolga/proberotator/pkg/store"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/store"
 )
 
 // CertStoreMock is a mock implementation of deliver.CertStore.

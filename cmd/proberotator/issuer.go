@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/itvolga/proberotator/pkg/acme"
-	"github.com/itvolga/proberotator/pkg/config"
-	"github.com/itvolga/proberotator/pkg/rotator"
+	"github.com/sanekmihailow/proberotator/pkg/acme"
+	"github.com/sanekmihailow/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/rotator"
 )
 
 // issuers

@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/itvolga/proberotator/internal/pebbletest"
+	"github.com/sanekmihailow/proberotator/internal/pebbletest"
 )
 
 // TestLib_IssueWithPebble issues real certificates from pebble, the test acme server,

@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
 )
 
 // ErrNotFound is returned by Load when nothing was issued for the name yet.

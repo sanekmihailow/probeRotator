@@ -9,8 +9,8 @@ import (
 
 	log "github.com/go-pkgz/lgr"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
-	"github.com/itvolga/proberotator/pkg/executor"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/executor"
 )
 
 // FileOptions describes where a service reads pem files from and how to check and reload it.

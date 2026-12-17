@@ -1,4 +1,4 @@
-module github.com/itvolga/proberotator
+module github.com/sanekmihailow/proberotator
 
 go 1.26.5
 

@@ -12,9 +12,9 @@ import (
 
 	log "github.com/go-pkgz/lgr"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
-	"github.com/itvolga/proberotator/pkg/config"
-	"github.com/itvolga/proberotator/pkg/integration"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/integration"
 )
 
 // Agent runs on a target host, pulls certificates from the rotator's api and installs them

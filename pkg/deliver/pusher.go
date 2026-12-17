@@ -9,10 +9,10 @@ import (
 
 	log "github.com/go-pkgz/lgr"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
-	"github.com/itvolga/proberotator/pkg/config"
-	"github.com/itvolga/proberotator/pkg/executor"
-	"github.com/itvolga/proberotator/pkg/integration"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/executor"
+	"github.com/sanekmihailow/proberotator/pkg/integration"
 )
 
 //go:generate moq -out mocks/remote_executor.go -pkg mocks -skip-ensure -fmt goimports . RemoteExecutor

@@ -17,9 +17,9 @@ import (
 	"github.com/go-pkgz/rest"
 	"github.com/go-pkgz/routegroup"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
-	"github.com/itvolga/proberotator/pkg/config"
-	"github.com/itvolga/proberotator/pkg/store"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/store"
 )
 
 //go:generate moq -out mocks/cert_store.go -pkg mocks -skip-ensure -fmt goimports . CertStore
@@ -122,7 +122,7 @@ func (s *Server) Run(ctx context.Context) error {
 func (s *Server) Handler() http.Handler {
 	router := routegroup.New(http.NewServeMux())
 	router.Use(rest.Recoverer(log.Default()), rest.RealIP, rest.Throttle(100), rest.SizeLimit(4096), rest.Ping,
-		rest.AppInfo("proberotator", "itvolga", s.Version))
+		rest.AppInfo("proberotator", "sanekmihailow", s.Version))
 	router.HandleFunc("GET /v1/certs/{name}", s.getCert)
 	router.HandleFunc("GET /metrics", s.getMetrics)
 	return router

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/itvolga/proberotator/pkg/integration"
+	"github.com/sanekmihailow/proberotator/pkg/integration"
 )
 
 // keystoreUser is one certificate writing a keystore file on a host.

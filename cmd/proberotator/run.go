@@ -8,10 +8,10 @@ import (
 
 	log "github.com/go-pkgz/lgr"
 
-	"github.com/itvolga/proberotator/pkg/config"
-	"github.com/itvolga/proberotator/pkg/deliver"
-	"github.com/itvolga/proberotator/pkg/rotator"
-	"github.com/itvolga/proberotator/pkg/store"
+	"github.com/sanekmihailow/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/deliver"
+	"github.com/sanekmihailow/proberotator/pkg/rotator"
+	"github.com/sanekmihailow/proberotator/pkg/store"
 )
 
 // storageOpts is shared by commands that keep issued certificates.

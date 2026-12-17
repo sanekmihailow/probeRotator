@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/itvolga/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/config"
 )
 
 // validateCmd loads the config and prints the effective settings of every certificate.

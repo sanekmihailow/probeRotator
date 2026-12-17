@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/itvolga/proberotator/internal/pebbletest"
-	"github.com/itvolga/proberotator/pkg/acme/mocks"
-	"github.com/itvolga/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/internal/pebbletest"
+	"github.com/sanekmihailow/proberotator/pkg/acme/mocks"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
 )
 
 const selectelHelp = `Configuration for Selectel.

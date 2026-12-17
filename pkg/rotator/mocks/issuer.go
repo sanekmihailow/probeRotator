@@ -7,8 +7,8 @@ import (
 	"context"
 	"sync"
 
-	"github.com/itvolga/proberotator/pkg/acme"
-	"github.com/itvolga/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/acme"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
 )
 
 // IssuerMock is a mock implementation of rotator.Issuer.

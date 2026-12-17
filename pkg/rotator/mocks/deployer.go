@@ -7,8 +7,8 @@ import (
 	"context"
 	"sync"
 
-	"github.com/itvolga/proberotator/pkg/bundle"
-	"github.com/itvolga/proberotator/pkg/config"
+	"github.com/sanekmihailow/proberotator/pkg/bundle"
+	"github.com/sanekmihailow/proberotator/pkg/config"
 )
 
 // DeployerMock is a mock implementation of rotator.Deployer.
