@@ -178,6 +178,7 @@ func (c *Config) Validate() error {
 		errs = append(errs, errors.New("no certificates configured"))
 	}
 	names := map[string]bool{}
+	keystores := map[string][]keystoreUser{}
 	for i, cert := range c.Certificates {
 		where := fmt.Sprintf("certificates[%d] (%s)", i, cert.Name)
 		if names[cert.Name] {
@@ -185,7 +186,14 @@ func (c *Config) Validate() error {
 		}
 		names[cert.Name] = true
 		errs = append(errs, cert.validate(where, c.DNS))
+		for _, t := range cert.Targets {
+			if use, ok := t.KeystoreUse(cert.Name); ok && t.Transport == TransportSSH {
+				key := t.Host + ":" + use.File
+				keystores[key] = append(keystores[key], keystoreUser{cert: cert.Name, use: use})
+			}
+		}
 	}
+	errs = append(errs, checkKeystores(keystores))
 	return errors.Join(errs...)
 }
 

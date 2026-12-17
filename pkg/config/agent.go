@@ -28,7 +28,11 @@ func LoadAgent(path string) (*Agent, error) {
 		return nil, fmt.Errorf("invalid agent config %s: no certificates configured", path)
 	}
 	var errs []error
+	keystores := map[string][]keystoreUser{}
 	for i, c := range a.Certificates {
+		if use, ok := c.KeystoreUse(c.Name); ok {
+			keystores[use.File] = append(keystores[use.File], keystoreUser{cert: c.Name, use: use})
+		}
 		if !nameRe.MatchString(c.Name) {
 			errs = append(errs, fmt.Errorf("certificates[%d]: name must match %s", i, nameRe))
 		}
@@ -36,6 +40,7 @@ func LoadAgent(path string) (*Agent, error) {
 			errs = append(errs, fmt.Errorf("certificates[%d] (%s): %w", i, c.Name, err))
 		}
 	}
+	errs = append(errs, checkKeystores(keystores))
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("invalid agent config %s: %w", path, err)
 	}

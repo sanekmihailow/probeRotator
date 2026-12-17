@@ -109,3 +109,17 @@ func TestLoad_DeploymentExamples(t *testing.T) {
 	require.NoError(t, err, "deployments/agent.example.yml must stay valid")
 	assert.NotEmpty(t, a.Certificates)
 }
+
+func TestLoad_SharedKeystores(t *testing.T) {
+	t.Setenv("KS_PASS", "store-pass")
+
+	_, err := Load("testdata/keystore_shared.yml")
+	require.NoError(t, err, "jks shared in merge mode with distinct aliases is fine")
+
+	_, err = Load("testdata/keystore_conflict.yml")
+	require.ErrorContains(t, err, "keystore app1:/opt/tomcat/conf/keys.jks is shared by site-a, site-b, site-c: site-b needs keystore_type jks with keystore_mode merge")
+	require.ErrorContains(t, err, `site-a and site-c use the same alias "site-a"`)
+
+	_, err = LoadAgent("testdata/agent_keystore_conflict.yml")
+	require.ErrorContains(t, err, "keystore /opt/tomcat/conf/keys.p12 is shared by site-a, site-b")
+}

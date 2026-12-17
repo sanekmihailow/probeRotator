@@ -119,13 +119,13 @@ type installFile struct {
 // Deploy installs the bundle with a backup, runs the config test, rolls back on failure and
 // reloads the service on success. It does nothing if the same certificate is already in place.
 func (f *Files) Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (bool, error) {
-	if f.isCurrent(ctx, ex, b.Fingerprint) {
+	if f.isCurrent(ctx, ex, b) {
 		log.Printf("[DEBUG] %s: already has fingerprint %s", f.kind, short(b.Fingerprint))
 		return false, nil
 	}
 	var keystoreData []byte
 	if f.keystore != nil {
-		data, err := f.keystore.encode(b)
+		data, err := f.encodeKeystore(ctx, ex, b)
 		if err != nil {
 			return false, fmt.Errorf("%s: %w", f.kind, err)
 		}
@@ -182,16 +182,33 @@ func (f *Files) Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (bool,
 	return true, nil
 }
 
-// isCurrent reports whether every configured output, the pem cert and the keystore, already
-// holds the certificate with this fingerprint.
-func (f *Files) isCurrent(ctx context.Context, ex Executor, fingerprint string) bool {
-	if f.opts.CertPath != "" && f.fileFingerprint(ctx, ex, f.opts.CertPath, bundle.Fingerprint) != fingerprint {
+// isCurrent reports whether every configured output, the pem cert and the keystore entry,
+// already holds the certificate of the bundle.
+func (f *Files) isCurrent(ctx context.Context, ex Executor, b bundle.Bundle) bool {
+	if f.opts.CertPath != "" && f.fileFingerprint(ctx, ex, f.opts.CertPath, bundle.Fingerprint) != b.Fingerprint {
 		return false
 	}
-	if f.keystore != nil && f.fileFingerprint(ctx, ex, f.keystorePath, f.keystore.fingerprint) != fingerprint {
-		return false
+	if f.keystore == nil {
+		return true
 	}
-	return true
+	alias := f.keystore.aliasFor(b)
+	parse := func(data []byte) (string, error) { return f.keystore.fingerprint(data, alias) }
+	return f.fileFingerprint(ctx, ex, f.keystorePath, parse) == b.Fingerprint
+}
+
+// encodeKeystore builds the keystore file. In merge mode it starts from the keystore on the
+// host, so every other entry stays; a missing file starts an empty keystore.
+func (f *Files) encodeKeystore(ctx context.Context, ex Executor, b bundle.Bundle) ([]byte, error) {
+	var existing []byte
+	if f.keystore.mode == keystoreMerge {
+		q := executor.Quote(f.keystorePath)
+		out, err := f.run(ctx, ex, "if [ -f "+q+" ]; then cat "+q+"; fi")
+		if err != nil {
+			return nil, fmt.Errorf("failed to read keystore %s: %w", f.keystorePath, err)
+		}
+		existing = []byte(out)
+	}
+	return f.keystore.encode(b, existing)
 }
 
 // fileFingerprint reads a file on the host and extracts the certificate fingerprint from it,

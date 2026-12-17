@@ -78,8 +78,16 @@ Provider credentials are environment variables named as in lego: `lego dnshelp -
 | `docker`  | pem files in a dir mounted into the container, `docker restart <container>` |
 | `kubernetes` | `kubernetes.io/tls` secret via `kubectl apply --server-side`, optional `rollout restart` |
 
-`test_cmd` and `reload_cmd` override the defaults, `-` turns a command off. Tomcat keystores are built by proberotator
-itself, no JDK or keytool on the server; the password comes from the env var named in `keystore_password_env`. Examples are in
+`test_cmd` and `reload_cmd` override the defaults, `-` turns a command off.
+
+Tomcat keystores are written by proberotator itself, no JDK or keytool on the server; the password comes from the env
+var named in `keystore_password_env`:
+
+- `jks` with `keystore_mode: merge` (default for jks): the existing keystore is opened with the store password, only
+  the entry under `keystore_alias` (the certificate name by default) is replaced, every other entry stays, including
+  keys with their own passwords and trusted certificates. Several certificates can share one keystore with different
+  aliases. A missing keystore is created; one that doesn't open is left untouched and the deploy fails;
+- `keystore_mode: replace` (the only mode of `pkcs12`): a keystore with this certificate only replaces the file. Examples are in
 [deployments/config.example.yml](deployments/config.example.yml).
 
 ## Metrics

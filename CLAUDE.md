@@ -75,6 +75,9 @@ Planned, see `.md/PLAN_0.md`: Dockerfile, ci.
   (providers accept alternative credential sets and aliases)
 - container tests (pebble, ssh) are skipped with `go test -short`; lego-cli tests need the lego binary from
   `PROBEROTATOR_TEST_LEGO` or PATH and are skipped without it
+- tomcat jks defaults to keystore_mode merge: load with the store password, replace only our alias (certificate name by
+  default), store; foreign keys stay encrypted with their own passwords. pkcs12 is replace only. config validation
+  rejects a keystore file shared without merge or with a duplicate alias (per host for ssh, per agent config)
 - tomcat keystores: idempotency reads the keystore back with its password; the password env is read where the deploy
   runs (rotator for ssh targets, agent for agent targets); keytool test checks the files with real java
 - kubernetes secrets are applied with `--server-side`: client-side apply copies the private key into the

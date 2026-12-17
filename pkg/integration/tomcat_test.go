@@ -73,13 +73,13 @@ func TestKeystoreSpec_RoundTrip(t *testing.T) {
 			t.Run(fmt.Sprintf("%s rsa=%v", kind, rsaKey), func(t *testing.T) {
 				b := chainBundle(t, rsaKey)
 				spec := keystoreSpec{kind: kind, alias: "tomcat", password: "s3cret"}
-				data, err := spec.encode(b)
+				data, err := spec.encode(b, nil)
 				require.NoError(t, err)
-				fp, err := spec.fingerprint(data)
+				fp, err := spec.fingerprint(data, "tomcat")
 				require.NoError(t, err)
 				assert.Equal(t, b.Fingerprint, fp)
 
-				_, err = keystoreSpec{kind: kind, alias: "tomcat", password: "wrong"}.fingerprint(data)
+				_, err = keystoreSpec{kind: kind, alias: "tomcat", password: "wrong"}.fingerprint(data, "tomcat")
 				require.Error(t, err, "wrong password must not open the keystore")
 			})
 		}
@@ -119,7 +119,7 @@ func TestTomcat_DeployKeystore(t *testing.T) {
 	assert.True(t, changed)
 	data, err := os.ReadFile(dir + "/conf/tomcat.p12")
 	require.NoError(t, err)
-	fp, err := f.keystore.fingerprint(data)
+	fp, err := f.keystore.fingerprint(data, "example")
 	require.NoError(t, err)
 	assert.Equal(t, second.Fingerprint, fp)
 	assert.Equal(t, 2, reloads())
@@ -155,6 +155,12 @@ func TestNewTomcat(t *testing.T) {
 		{name: "pem only", opts: TomcatOptions{FileOptions: pemOpts}},
 		{name: "keystore only", opts: TomcatOptions{KeystorePath: "/k.p12", KeystorePasswordEnv: "TOMCAT_KS_PASS"}},
 		{name: "jks", opts: TomcatOptions{KeystorePath: "/k.jks", KeystoreType: "jks", KeystorePasswordEnv: "TOMCAT_KS_PASS"}},
+		{name: "jks replace", opts: TomcatOptions{KeystorePath: "/k.jks", KeystoreType: "jks", KeystoreMode: "replace",
+			KeystorePasswordEnv: "TOMCAT_KS_PASS"}},
+		{name: "merge needs jks", opts: TomcatOptions{KeystorePath: "/k.p12", KeystoreMode: "merge", KeystorePasswordEnv: "TOMCAT_KS_PASS"},
+			wantErr: "keystore_mode merge needs keystore_type jks"},
+		{name: "unknown mode", opts: TomcatOptions{KeystorePath: "/k.jks", KeystoreType: "jks", KeystoreMode: "append",
+			KeystorePasswordEnv: "TOMCAT_KS_PASS"}, wantErr: `keystore_mode "append"`},
 		{name: "nothing", opts: TomcatOptions{}, wantErr: "set cert_path and key_path, keystore_path or both"},
 		{name: "chain without pem", opts: TomcatOptions{KeystorePath: "/k.p12", KeystorePasswordEnv: "TOMCAT_KS_PASS",
 			FileOptions: FileOptions{ChainPath: "/c.pem"}}, wantErr: "chain_path needs cert_path"},
@@ -197,7 +203,7 @@ func TestKeystoreSpec_Keytool(t *testing.T) {
 	for _, tt := range tbl {
 		t.Run(tt.kind, func(t *testing.T) {
 			b := chainBundle(t, false)
-			data, err := keystoreSpec{kind: tt.kind, alias: "tomcat", password: "s3cret"}.encode(b)
+			data, err := keystoreSpec{kind: tt.kind, alias: "tomcat", password: "s3cret"}.encode(b, nil)
 			require.NoError(t, err)
 			require.NoError(t, java.CopyToContainer(ctx, data, "/tmp/ks", 0o644))
 

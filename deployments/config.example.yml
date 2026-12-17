@@ -89,10 +89,12 @@ certificates:
 #          # pem files for SSLHostConfig/Certificate (tomcat 8.5+), a keystore, or both
 #          # cert_path: /opt/tomcat/conf/example.com.crt
 #          # key_path: /opt/tomcat/conf/example.com.key
-#          keystore_path: /opt/tomcat/conf/example.com.p12
-#          keystore_type: pkcs12      # pkcs12 (java 8u301+, 11.0.12+, 17+), pkcs12-legacy, jks
-#          keystore_password_env: TOMCAT_KEYSTORE_PASSWORD
-#          # keystore_alias: tomcat   # jks only
+#          keystore_path: /opt/tomcat/conf/keys.jks
+#          keystore_type: jks         # jks, pkcs12 (java 8u301+, 11.0.12+, 17+), pkcs12-legacy
+#          # keystore_mode: merge     # jks default: replace only our alias, keep every other entry;
+#          #                          # replace: a keystore with this certificate only (the only mode of pkcs12)
+#          keystore_password_env: TOMCAT_KEYSTORE_PASSWORD   # the store password
+#          # keystore_alias: example  # the certificate name by default
 #          owner: tomcat:tomcat
 #          sudo: true
 #

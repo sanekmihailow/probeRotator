@@ -6,6 +6,8 @@ import (
 	"os"
 	"path"
 	"slices"
+
+	"github.com/itvolga/proberotator/pkg/bundle"
 )
 
 // TomcatOptions installs pem files for SSLHostConfig (tomcat 8.5+), a java keystore for
@@ -15,8 +17,9 @@ type TomcatOptions struct {
 	FileOptions         `yaml:",inline"`
 	KeystorePath        string `yaml:"keystore_path"`         // .p12 or .jks, enables the keystore
 	KeystoreType        string `yaml:"keystore_type"`         // pkcs12 (default), pkcs12-legacy, jks
-	KeystorePasswordEnv string `yaml:"keystore_password_env"` // env var with certificateKeystorePassword
-	KeystoreAlias       string `yaml:"keystore_alias"`        // jks entry alias, "tomcat" by default; a pkcs12 entry has no alias
+	KeystoreMode        string `yaml:"keystore_mode"`         // jks: merge (default) or replace; pkcs12: replace only
+	KeystorePasswordEnv string `yaml:"keystore_password_env"` // env var with the keystore password
+	KeystoreAlias       string `yaml:"keystore_alias"`        // jks entry alias, the certificate name by default
 }
 
 // NewTomcat validates options and reads the keystore password.
@@ -44,15 +47,9 @@ func NewTomcat(opts TomcatOptions) (*Files, error) {
 	if !path.IsAbs(opts.KeystorePath) || slices.Contains([]string{opts.CertPath, opts.KeyPath, opts.ChainPath}, opts.KeystorePath) {
 		return nil, errors.New("tomcat: keystore_path must be an absolute path different from the pem files")
 	}
-	spec := keystoreSpec{kind: opts.KeystoreType, alias: opts.KeystoreAlias}
-	if spec.kind == "" {
-		spec.kind = keystorePKCS12
-	}
-	if !slices.Contains([]string{keystorePKCS12, keystorePKCS12Legacy, keystoreJKS}, spec.kind) {
-		return nil, fmt.Errorf("tomcat: keystore_type %q is not one of pkcs12, pkcs12-legacy, jks", spec.kind)
-	}
-	if spec.alias == "" {
-		spec.alias = "tomcat"
+	spec, err := newKeystoreSpec(opts)
+	if err != nil {
+		return nil, err
 	}
 	if opts.KeystorePasswordEnv == "" {
 		return nil, errors.New("tomcat: keystore_password_env is required with keystore_path")
@@ -62,4 +59,48 @@ func NewTomcat(opts TomcatOptions) (*Files, error) {
 	}
 	f.keystore, f.keystorePath = &spec, opts.KeystorePath
 	return f, nil
+}
+
+// newKeystoreSpec fills defaults: pkcs12, and merge mode for jks, the only format that can
+// keep several entries.
+func newKeystoreSpec(opts TomcatOptions) (keystoreSpec, error) {
+	spec := keystoreSpec{kind: opts.KeystoreType, mode: opts.KeystoreMode, alias: opts.KeystoreAlias}
+	if spec.kind == "" {
+		spec.kind = keystorePKCS12
+	}
+	if !slices.Contains([]string{keystorePKCS12, keystorePKCS12Legacy, keystoreJKS}, spec.kind) {
+		return spec, fmt.Errorf("tomcat: keystore_type %q is not one of pkcs12, pkcs12-legacy, jks", spec.kind)
+	}
+	switch {
+	case spec.mode == "" && spec.kind == keystoreJKS:
+		spec.mode = keystoreMerge
+	case spec.mode == "":
+		spec.mode = keystoreReplace
+	case spec.mode != keystoreMerge && spec.mode != keystoreReplace:
+		return spec, fmt.Errorf("tomcat: keystore_mode %q is not merge or replace", spec.mode)
+	case spec.mode == keystoreMerge && spec.kind != keystoreJKS:
+		return spec, fmt.Errorf("tomcat: keystore_mode merge needs keystore_type jks, %s holds a single entry", spec.kind)
+	}
+	return spec, nil
+}
+
+// KeystoreUse is the keystore file a tomcat integration writes for one certificate.
+type KeystoreUse struct {
+	File  string
+	Alias string
+	Merge bool
+}
+
+// KeystoreUse returns the keystore the integration writes for the certificate, so the config
+// can catch several certificates fighting over one file. ok is false without a keystore.
+func (c Config) KeystoreUse(certName string) (KeystoreUse, bool) {
+	if c.Type != "tomcat" || c.Tomcat == nil || c.Tomcat.KeystorePath == "" {
+		return KeystoreUse{}, false
+	}
+	spec, err := newKeystoreSpec(*c.Tomcat)
+	if err != nil {
+		return KeystoreUse{}, false
+	}
+	return KeystoreUse{File: c.Tomcat.KeystorePath, Alias: spec.aliasFor(bundle.Bundle{Name: certName}),
+		Merge: spec.mode == keystoreMerge}, true
 }
