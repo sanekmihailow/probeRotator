@@ -186,3 +186,17 @@ func TestLoadAgent_FileModes(t *testing.T) {
 		})
 	}
 }
+
+func TestConfig_ProbeTargetResolve(t *testing.T) {
+	c, err := Load("testdata/config.yml")
+	require.NoError(t, err)
+	c.Certificates[0].ProbeTargets = []string{"example.com:443:10.0.0.5"}
+	require.NoError(t, c.Validate())
+
+	c.Certificates[0].ProbeTargets = []string{"example.com:443:origin"}
+	require.ErrorContains(t, c.Validate(), `"origin" is not an ip address`)
+
+	c.Certificates[0].ProbeTargets = []string{"example.com:443:10.0.0.5"}
+	c.Probe.Source, c.Probe.Prometheus.URL = SourcePrometheus, "http://prometheus:9090"
+	require.ErrorContains(t, c.Validate(), "an ip address needs probe.source blackbox")
+}

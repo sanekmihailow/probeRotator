@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sanekmihailow/proberotator/pkg/integration"
+	"github.com/sanekmihailow/proberotator/pkg/probe"
 )
 
 // transports supported by deploy targets
@@ -82,8 +83,8 @@ type Certificate struct {
 	DNSProvider     string   `yaml:"dns_provider"`      // overrides dns.default_provider
 	DNSAccount      string   `yaml:"dns_account"`       // a dns.accounts entry: provider with its own credentials
 	RenewBeforeDays *int     `yaml:"renew_before_days"` // overrides PROBEROTATOR_RENEW_BEFORE_DAYS
-	ProbeTargets    []string `yaml:"probe_targets"`
-	Verify          bool     `yaml:"verify"` // probe again after deploy
+	ProbeTargets    []string `yaml:"probe_targets"`     // host:port, host:port:ip as in curl --resolve, or a url
+	Verify          bool     `yaml:"verify"`            // probe again after deploy
 	Targets         []Target `yaml:"targets"`
 }
 
@@ -179,7 +180,7 @@ func (c *Config) Validate() error {
 			errs = append(errs, fmt.Errorf("%s: duplicate name", where))
 		}
 		names[cert.Name] = true
-		errs = append(errs, cert.validate(where, c.DNS))
+		errs = append(errs, cert.validate(where, c.DNS), cert.validateProbeTargets(where, c.Probe.Source))
 		for _, t := range cert.Targets {
 			if use, ok := t.KeystoreUse(cert.Name); ok && t.Transport == TransportSSH {
 				key := t.Host + ":" + use.File
@@ -273,6 +274,22 @@ func (t Target) validate(where string) error {
 	default:
 		return fmt.Errorf("%s: transport must be %q or %q, got %q", where, TransportSSH, TransportAgent, t.Transport)
 	}
+}
+
+func (c Certificate) validateProbeTargets(where, source string) error {
+	var errs []error
+	for _, s := range c.ProbeTargets {
+		target, err := probe.ParseTarget(s)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", where, err))
+			continue
+		}
+		if target.Hostname != "" && source == SourcePrometheus {
+			errs = append(errs, fmt.Errorf("%s: probe target %q: an ip address needs probe.source blackbox, "+
+				"prometheus makes its probes itself", where, s))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func checkURL(field, raw string) error {

@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `probe_targets` accept `host:port:ip`, as in `curl --resolve`: the probe connects to the ip and asks for the certificate
+  of the host. For servers behind a CDN, where the public name shows the certificate of the CDN and not the one on the
+  server. Needs `probe.source: blackbox` and blackbox_exporter 0.24+; a certificate for other names is logged as a warning.
 - `key_mode` and `cert_mode` of installed files, for keys read through a group (`owner: root:ssl-cert`, `key_mode: "0640"`).
   `cert_mode` (0644 by default) is for `cert_path` and `chain_path`, `key_mode` (0600 by default) for `key_path`, the
   tomcat keystore and the haproxy `pem_path`, which holds the key too. Any octal mode is accepted, a key open to every

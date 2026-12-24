@@ -89,6 +89,25 @@ When any address gives no answer, the cycle of this certificate fails and nothin
 With `prometheus` the `instance` label must equal the address in `probe_targets`, otherwise set your own
 `probe.prometheus.query`.
 
+### Servers behind a CDN
+
+When a CDN fronts the domain, a probe by name sees the certificate of the CDN, not the one on your server. Add the ip of
+the server, as in `curl --resolve`: proberotator connects to that ip, but asks for the certificate of the name (SNI).
+
+```yaml
+probe_targets: ["example.com:443:10.0.0.5", "example.com:443:10.0.0.6"]   # name:port:ip, one entry per server
+```
+
+Leave out the address without an ip (`example.com:443`) then: it checks the CDN. This needs `probe.source: blackbox`, the
+`tls_expiry` module and blackbox_exporter 0.24 or newer: older versions don't send the name, and the server may answer
+with another certificate. When the certificate is not for the name, proberotator logs a warning. The same by hand:
+
+```sh
+curl 'http://127.0.0.1:9115/probe?module=tls_expiry&target=10.0.0.5:443&hostname=example.com' | grep earliest_cert_expiry
+```
+
+### Internationalized domains
+
 Internationalized domains (`президент.рф`) can be written as they are in `domains` and `probe_targets`: proberotator
 converts them to punycode (`xn--d1abbgf6aiiy.xn--p1ai`) when it loads the config, blackbox_exporter and lego get that.
 blackbox_exporter itself doesn't understand them, so use punycode in manual `/probe` requests and in Prometheus configs.

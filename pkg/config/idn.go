@@ -51,7 +51,7 @@ func domainToASCII(domain string) (string, error) {
 	return res, nil
 }
 
-// targetToASCII converts the host of a probe target: host, host:port or a url for http modules.
+// targetToASCII converts the host of a probe target: host, host:port, host:port:ip or a url for http modules.
 func targetToASCII(target string) (string, error) {
 	prefix, rest := "", strings.TrimSpace(target)
 	if i := strings.Index(rest, "://"); i >= 0 {
@@ -67,7 +67,7 @@ func targetToASCII(target string) (string, error) {
 	if isASCII(rest) {
 		return target, nil
 	}
-	if i := strings.LastIndex(rest, ":"); i >= 0 {
+	if i := strings.Index(rest, ":"); i >= 0 {
 		rest, suffix = rest[:i], rest[i:]+suffix
 	}
 	host, err := domainToASCII(rest)

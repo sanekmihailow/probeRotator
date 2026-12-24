@@ -32,6 +32,7 @@ func TestTargetToASCII(t *testing.T) {
 		{name: "ipv6", in: "[::1]:443", want: "[::1]:443"},
 		{name: "host", in: "президент.рф", want: "xn--d1abbgf6aiiy.xn--p1ai"},
 		{name: "host and port", in: "президент.рф:443", want: "xn--d1abbgf6aiiy.xn--p1ai:443"},
+		{name: "resolve", in: "президент.рф:443:10.0.0.5", want: "xn--d1abbgf6aiiy.xn--p1ai:443:10.0.0.5"},
 		{name: "url", in: "https://президент.рф:8443/ping?a=b", want: "https://xn--d1abbgf6aiiy.xn--p1ai:8443/ping?a=b"},
 		{name: "url with user", in: "https://u:p@президент.рф/", want: "https://u:p@xn--d1abbgf6aiiy.xn--p1ai/"},
 		{name: "only the path is not ascii", in: "https://example.com/путь", want: "https://example.com/путь"},

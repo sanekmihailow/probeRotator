@@ -89,6 +89,25 @@ curl 'http://127.0.0.1:9115/probe?module=tls_expiry&target=example.com:443' | gr
 Для `prometheus` метка `instance` должна совпадать с адресом из `probe_targets`, иначе задайте свой
 `probe.prometheus.query`.
 
+### Серверы за CDN
+
+Если домен закрыт CDN, проба по имени увидит сертификат CDN, а не тот, что стоит на вашем сервере. Допишите к адресу IP
+сервера, как в `curl --resolve`: proberotator подключится к этому IP, но запросит сертификат для указанного имени (SNI).
+
+```yaml
+probe_targets: ["example.com:443:10.0.0.5", "example.com:443:10.0.0.6"]   # имя:порт:ip, каждый сервер отдельно
+```
+
+Адрес без IP (`example.com:443`) в этом случае не указывайте: он проверяет CDN. Нужны `probe.source: blackbox`, модуль
+`tls_expiry` и blackbox_exporter 0.24 или новее: старые версии не передают имя, и сервер может ответить другим
+сертификатом. Если имя в сертификате не совпало, proberotator пишет предупреждение в лог. То же самое вручную:
+
+```sh
+curl 'http://127.0.0.1:9115/probe?module=tls_expiry&target=10.0.0.5:443&hostname=example.com' | grep earliest_cert_expiry
+```
+
+### Домены на кириллице
+
 Домены на кириллице (`президент.рф`) в `domains` и `probe_targets` можно писать как есть: proberotator при загрузке
 конфига переводит их в punycode (`xn--d1abbgf6aiiy.xn--p1ai`), и blackbox_exporter и lego получают уже его. Сам
 blackbox_exporter кириллицу не понимает, поэтому в ручных запросах к `/probe` и в настройках Prometheus нужен punycode.

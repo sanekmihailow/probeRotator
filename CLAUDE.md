@@ -35,7 +35,8 @@ pkg/integration/       Interface{Deploy}; Executor consumer interface + mocks/; 
                        service (filePresets); tomcat.go + keystore.go: pem and/or pkcs12 / pkcs12-legacy / jks built
                        in go (go-pkcs12, keystore-go); kubernetes.go: secret via kubectl, server-side apply;
                        kubernetes_api.go: in_cluster for an agent pod, plain https to the api with the service account
-pkg/probe/             Blackbox (/probe, text format) and Prometheus (/api/v1/query); retries via repeater, ErrNoExpiry is final
+pkg/probe/             Blackbox (/probe, text format) and Prometheus (/api/v1/query); retries via repeater, ErrNoExpiry is final;
+                       target.go: "host:port:ip" targets (curl --resolve), blackbox gets ip:port and `hostname` (sni, 0.24+)
 pkg/store/             <dir>/certs/<name>/{fullchain,chain,key}.pem + meta.json (written last, holds fingerprint and pending targets), flock
 pkg/acme/              CLI (runs `lego run ...`, reads <path>/certificates/<name>.{crt,key,issuer.crt}, checks version and
                        providers via `lego dnshelp`) and Lib (lego compiled in, explicit provider list); both are rotator.Issuer

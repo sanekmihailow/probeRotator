@@ -38,6 +38,8 @@ certificates:
     dns_account: cf-client         # overrides dns.default_provider and its credentials; or dns_provider: <code>
     renew_before_days: 14          # overrides PROBEROTATOR_RENEW_BEFORE_DAYS for this certificate
     probe_targets: ["example.com:443", "www.example.com:443"]   # host:port for the tls_expiry module
+    # behind a cdn: host:port:ip as in curl --resolve, one entry per server (blackbox_exporter 0.24+)
+    # probe_targets: ["example.com:443:10.0.0.5", "example.com:443:10.0.0.6"]
     verify: true                   # probe again after deploy
     targets:
       # transport: ssh (default) - proberotator connects to the host and installs the certificate
