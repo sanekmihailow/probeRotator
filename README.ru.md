@@ -51,6 +51,48 @@ docker run -d --name proberotator --env-file proberotator.env \
 
 `run` и `daemon` не работают одновременно с одним хранилищем: второй завершится с ошибкой блокировки.
 
+## Пробы
+
+Prometheus не нужен. blackbox_exporter сам ничего не опрашивает и не хранит: он делает пробу в момент запроса к
+`/probe`. Обычно эти запросы шлёт Prometheus, здесь их шлёт сам proberotator, в каждом цикле (`run` по таймеру или
+`daemon` раз в `PROBEROTATOR_INTERVAL`, по умолчанию 6 часов):
+
+1. proberotator запрашивает `/probe` для каждого адреса из `probe_targets`;
+2. blackbox_exporter подключается к этому адресу по TLS и возвращает срок сертификата, который отдаёт сервер;
+3. proberotator берёт самый ранний срок из всех адресов и сравнивает его с порогом.
+
+```yaml
+probe:
+  source: blackbox
+  blackbox:
+    url: http://127.0.0.1:9115
+    module: tls_expiry             # задайте явно: по умолчанию http_2xx, он не видит истёкшие сертификаты
+certificates:
+  - name: example
+    probe_targets: ["example.com:443", "www.example.com:443"]   # host:port, доступные с ВМ с blackbox_exporter
+```
+
+Тот же запрос вручную, ответ — время окончания сертификата в формате Unix:
+
+```sh
+curl 'http://127.0.0.1:9115/probe?module=tls_expiry&target=example.com:443' | grep probe_ssl_earliest_cert_expiry
+# probe_ssl_earliest_cert_expiry 1.7932608e+09
+```
+
+Если хотя бы один адрес не ответил, цикл этого сертификата завершается ошибкой и выпуска нет.
+
+| `probe.source` | Откуда берётся срок | Что нужно |
+|----------------|---------------------|-----------|
+| `blackbox` (по умолчанию) | свежая проба через `/probe` | только blackbox_exporter |
+| `prometheus` | последнее значение из Prometheus (`/api/v1/query`) | Prometheus, который уже опрашивает эти адреса через blackbox_exporter |
+
+Для `prometheus` метка `instance` должна совпадать с адресом из `probe_targets`, иначе задайте свой
+`probe.prometheus.query`.
+
+Домены на кириллице (`президент.рф`) в `domains` и `probe_targets` можно писать как есть: proberotator при загрузке
+конфига переводит их в punycode (`xn--d1abbgf6aiiy.xn--p1ai`), и blackbox_exporter и lego получают уже его. Сам
+blackbox_exporter кириллицу не понимает, поэтому в ручных запросах к `/probe` и в настройках Prometheus нужен punycode.
+
 ## Порог обновления
 
 Общий порог задаётся в `PROBEROTATOR_RENEW_BEFORE_DAYS` (по умолчанию 30), для сертификата его можно переопределить
@@ -105,10 +147,28 @@ certificates:
 
 ## Доставка
 
+`transport` у цели (`certificates[].targets[]`) задаёт, как сертификат попадает на сервер:
+
+| `transport` | Кто подключается | Обязательно в цели | `integration` и её настройки |
+|-------------|------------------|--------------------|------------------------------|
+| `ssh` (по умолчанию) | proberotator к серверу | `host`, `user`, `integration` | в самой цели |
+| `agent` | агент к daemon, нужен `proberotator daemon` | `agent_id`, `token_env` (имя переменной с токеном агента) | в `agent.yml` на сервере |
+
+```yaml
+targets:
+  - host: web1.example.com:22      # transport: ssh
+    user: deploy
+    integration: nginx
+    nginx: {cert_path: /etc/nginx/ssl/example.com.crt, key_path: /etc/nginx/ssl/example.com.key, sudo: true}
+  - transport: agent
+    agent_id: web2
+    token_env: PROBEROTATOR_AGENT_WEB2_TOKEN
+```
+
 - **ssh**: proberotator подключается к серверу (ключ, обязательная проверка `known_hosts`), кладёт файлы во временную
   папку, через `sudo install` ставит их рядом с рабочими как `*.new`, делает бэкап в `*.bak`, подменяет, запускает
   проверку конфига и при ошибке откатывает, иначе перезагружает службу. Если на сервере уже этот сертификат, ничего
-  не делает.
+  не делает; неудачную перезагрузку повторяет в следующем цикле.
 - **agent**: агент на сервере опрашивает API daemon с Bearer-токеном и ставит сертификат так же, локально. Без TLS
   daemon не отдаёт ключи агентам, если не включить `PROBEROTATOR_ALLOW_PLAIN_HTTP`.
 
@@ -149,7 +209,7 @@ certificates:
 
 В обоих случаях Secret применяется server-side, поэтому закрытый ключ не попадает в аннотацию
 `last-applied-configuration`. Ingress-контроллеры сами подхватывают изменения Secret; `restart` нужен приложениям,
-которые читают сертификат при старте.
+которые читают сертификат при старте; неудачный перезапуск повторяется в следующем цикле.
 
 
 #### Роли для namespace

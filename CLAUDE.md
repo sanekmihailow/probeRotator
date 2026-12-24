@@ -27,7 +27,8 @@ Task, plan and backlog: `.md/TASK_0.md`, `.md/PLAN_0.md`, `.md/BACKLOG.md` (not 
 
 ```
 cmd/proberotator/      cli (go-flags), one file per command; main.go maps the active command to command.run(ctx)
-pkg/config/            yaml config, strict decoding (unknown keys fail), defaults, validation; agent.go for agent.yml
+pkg/config/            yaml config, strict decoding (unknown keys fail), defaults, validation; agent.go for agent.yml;
+                       idn.go: domains and probe_targets to punycode on load
 pkg/bundle/            Bundle (cert, key, not_after, fingerprint), Leaf, DaysLeft, SameDomains, SelfSigned for tests
 pkg/executor/          Interface; Local (agent) and Remote (ssh + sftp, known_hosts required unless explicitly disabled)
 pkg/integration/       Interface{Deploy}; Executor consumer interface + mocks/; files.go: one file installer, presets per
@@ -80,7 +81,9 @@ CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary,
 - the daemon refuses to serve private keys to agents over plain http unless `--allow-plain-http`; agent tokens come
   from env vars named in `token_env`, compared in constant time; an unknown certificate answers 401 like a bad token
 - file integrations deploy idempotently by leaf fingerprint: stage in a temp dir as the ssh user, `install` to `*.new` with final
-  owner/mode (key 0600), back up to `*.bak`, swap, `nginx -t`, roll back on failure, reload on success
+  owner/mode (key 0600), back up to `*.bak`, swap, `nginx -t`, roll back on failure, reload on success;
+  `.<file>.reload-pending` is created before the swap and removed after the reload, while it exists an unchanged certificate
+  gets the config test and the reload again (dot file: haproxy loads any other file of a crt dir)
 - lego-lib registers dns providers explicitly in `pkg/acme/providers.go` (cloudflare, selectel, selectelv2, exec): lego's
   registry of all providers pulls ~230 modules; lego-cli has them all. credentials always come from lego's env vars
 - lego-cli needs lego v5+: flags go after the command (`lego run --path ...`). `run` renews only when lego thinks it is
@@ -102,6 +105,8 @@ CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary,
   limited by name) — verified on k3s; rejected for ssh targets by config validation
 - kubernetes secrets are applied with `--server-side`: client-side apply copies the private key into the
   last-applied-configuration annotation
+- kubernetes restarts: the `proberotator/restart-pending` annotation is applied with the certificate and lists workloads
+  still to restart; an unchanged secret gets only those restarts again, the annotation is removed when all succeed
 - yaml holds structured data only (probe, acme, dns, certificates); scalar runtime settings are flags with env vars
 
 ### Logs
@@ -124,7 +129,8 @@ Empty boolean env vars count as unset (`boolEnvs` in main.go): go-flags would tu
 `Added` / `Changed` / `Fixed` / `Removed` sections, written for the operator: what changed and why it matters. A release
 moves `[Unreleased]` into `## [X.Y.Z] - YYYY-MM-DD`, updates the compare links at the bottom and is tagged `vX.Y.Z`;
 the binary takes its version from the tag (`git describe` in the Makefile, `-X main.revision`). Pushing the tag runs
-`.github/workflows/release.yml`: binaries for linux/darwin amd64/arm64, `checksums.txt`, notes from the version's
+`.github/workflows/release.yml`: tests, a check that the tag is on main, binaries for linux/darwin amd64/arm64,
+`SHA256SUMS`, notes from the version's
 CHANGELOG section (`.github/scripts/release-notes.sh`), so the CHANGELOG section must exist before tagging.
 
 ## Build, lint and test

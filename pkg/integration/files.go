@@ -119,11 +119,11 @@ type installFile struct {
 }
 
 // Deploy installs the bundle with a backup, runs the config test, rolls back on failure and
-// reloads the service on success. It does nothing if the same certificate is already in place.
+// reloads the service on success. If the same certificate is already in place, it only repeats
+// a reload that failed before, or does nothing.
 func (f *Files) Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (bool, error) {
 	if f.isCurrent(ctx, ex, b) {
-		log.Printf("[DEBUG] %s: already has fingerprint %s", f.kind, short(b.Fingerprint))
-		return false, nil
+		return f.finishReload(ctx, ex, b)
 	}
 	var keystoreData []byte
 	if f.keystore != nil {
@@ -163,6 +163,9 @@ func (f *Files) Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (bool,
 	if err := f.stage(ctx, ex, files); err != nil {
 		return false, err
 	}
+	if err := f.markReload(ctx, ex); err != nil {
+		return false, err
+	}
 	hadBackup, err := f.swap(ctx, ex, files)
 	if err != nil {
 		return false, err
@@ -173,10 +176,8 @@ func (f *Files) Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (bool,
 			return false, fmt.Errorf("%s config test failed, rolled back: %w", f.kind, err)
 		}
 	}
-	if f.opts.ReloadCmd != "" {
-		if _, err := f.run(ctx, ex, f.opts.ReloadCmd); err != nil {
-			return false, fmt.Errorf("failed to reload %s: %w", f.kind, err)
-		}
+	if err := f.reload(ctx, ex); err != nil {
+		return false, err
 	}
 	dsts := make([]string, 0, len(files))
 	for _, file := range files {
@@ -185,6 +186,79 @@ func (f *Files) Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (bool,
 	log.Printf("[INFO] %s: installed %s (fingerprint %s, valid until %s)",
 		f.kind, strings.Join(dsts, ", "), short(b.Fingerprint), b.NotAfter.Format("2006-01-02"))
 	return true, nil
+}
+
+// finishReload repeats the config test and the reload when the certificate is in place, but the
+// service was not reloaded after the install. changed is true when the service was reloaded now.
+func (f *Files) finishReload(ctx context.Context, ex Executor, b bundle.Bundle) (changed bool, err error) {
+	if f.opts.ReloadCmd == "" {
+		log.Printf("[DEBUG] %s: already has fingerprint %s", f.kind, short(b.Fingerprint))
+		return false, nil
+	}
+	out, err := f.run(ctx, ex, "if [ -f "+executor.Quote(f.reloadMarker())+" ]; then echo pending; fi")
+	if err != nil {
+		return false, fmt.Errorf("failed to check for a pending reload of %s: %w", f.kind, err)
+	}
+	if !strings.Contains(out, "pending") {
+		log.Printf("[DEBUG] %s: already has fingerprint %s", f.kind, short(b.Fingerprint))
+		return false, nil
+	}
+	log.Printf("[INFO] %s: fingerprint %s is installed, but the service was not reloaded, reloading", f.kind, short(b.Fingerprint))
+	if f.opts.TestCmd != "" {
+		if _, err := f.run(ctx, ex, f.opts.TestCmd); err != nil {
+			return false, fmt.Errorf("%s config test failed, reload is still pending: %w", f.kind, err)
+		}
+	}
+	if err := f.reload(ctx, ex); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// reload runs the reload command and clears the marker of a pending reload on success.
+func (f *Files) reload(ctx context.Context, ex Executor) error {
+	if f.opts.ReloadCmd == "" {
+		return nil
+	}
+	if _, err := f.run(ctx, ex, f.opts.ReloadCmd); err != nil {
+		return fmt.Errorf("failed to reload %s, will retry on the next deploy: %w", f.kind, err)
+	}
+	f.unmarkReload(ctx, ex)
+	return nil
+}
+
+// reloadMarker is an empty file next to the installed ones, it exists while the service has not
+// been reloaded with them. The name starts with a dot: haproxy loads every other file of a crt dir.
+func (f *Files) reloadMarker() string {
+	file := f.opts.CertPath
+	if file == "" {
+		file = f.combinedPath
+	}
+	if file == "" {
+		file = f.keystorePath
+	}
+	return path.Join(path.Dir(file), "."+path.Base(file)+".reload-pending")
+}
+
+// markReload creates the marker before live files change, so an interrupted deploy leaves it too.
+func (f *Files) markReload(ctx context.Context, ex Executor) error {
+	if f.opts.ReloadCmd == "" {
+		return nil
+	}
+	if _, err := f.run(ctx, ex, "touch "+executor.Quote(f.reloadMarker())); err != nil {
+		return fmt.Errorf("failed to mark a pending reload of %s: %w", f.kind, err)
+	}
+	return nil
+}
+
+// unmarkReload removes the marker. A failure costs one more reload in the next cycle, so it is only logged.
+func (f *Files) unmarkReload(ctx context.Context, ex Executor) {
+	if f.opts.ReloadCmd == "" {
+		return
+	}
+	if _, err := f.run(context.WithoutCancel(ctx), ex, "rm -f "+executor.Quote(f.reloadMarker())); err != nil {
+		log.Printf("[WARN] %s: failed to remove %s: %v", f.kind, f.reloadMarker(), err)
+	}
 }
 
 // combinedPEM is the full chain followed by the private key, the single file haproxy reads.
@@ -290,8 +364,10 @@ func (f *Files) rollback(ctx context.Context, ex Executor, hadBackup map[string]
 		}
 		if _, err := f.run(ctx, ex, cmd); err != nil {
 			log.Printf("[ERROR] %s: failed to roll back %s: %v", f.kind, dst, err)
+			return // keep the marker: the new file may still be live
 		}
 	}
+	f.unmarkReload(ctx, ex)
 }
 
 // run executes cmd, through "sudo -n sh -c" when sudo is enabled.

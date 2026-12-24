@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,6 +29,7 @@ type fakeKubeAPI struct {
 	calls  []apiCall
 	secret map[string]any // nil when the secret doesn't exist
 	deny   bool           // answer 403 to patches
+	broken string         // path that answers 404 to patches
 }
 
 func (f *fakeKubeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -47,8 +49,14 @@ func (f *fakeKubeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case f.deny:
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"kind":"Status","message":"secrets \"web-tls\" is forbidden: User cannot patch"}`))
+	case r.URL.Path == f.broken:
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"kind":"Status","message":"workload not found"}`))
+	case call.contentType == "application/merge-patch+json":
+		f.secret["metadata"] = call.body["metadata"] // a null annotation decodes to an empty string
+		_, _ = w.Write([]byte(`{}`))
 	case r.URL.Path == "/api/v1/namespaces/web/secrets/web-tls":
-		f.secret = call.body
+		f.secret = maps.Clone(call.body) // later patches must not change the recorded call
 		_ = json.NewEncoder(w).Encode(call.body)
 	default:
 		_, _ = w.Write([]byte(`{}`))
@@ -80,7 +88,7 @@ func TestKubernetesAPI_Deploy(t *testing.T) {
 	changed, err := k.Deploy(t.Context(), nil, b)
 	require.NoError(t, err)
 	assert.True(t, changed)
-	require.Len(t, api.calls, 4)
+	require.Len(t, api.calls, 5)
 	assert.Equal(t, "GET /api/v1/namespaces/web/secrets/web-tls", api.calls[0].method+" "+api.calls[0].path)
 	apply := api.calls[1]
 	assert.Equal(t, "PATCH /api/v1/namespaces/web/secrets/web-tls?fieldManager=proberotator&force=true", apply.method+" "+apply.path)
@@ -93,15 +101,57 @@ func TestKubernetesAPI_Deploy(t *testing.T) {
 	assert.Equal(t, "application/strategic-merge-patch+json", api.calls[2].contentType)
 	assert.Contains(t, mustJSON(t, api.calls[2].body), `"kubectl.kubernetes.io/restartedAt":"2026-12-17T10:00:00Z"`)
 	assert.Equal(t, "PATCH /apis/apps/v1/namespaces/web/statefulsets/db", api.calls[3].method+" "+api.calls[3].path)
+	assert.Contains(t, mustJSON(t, apply.body), `"proberotator/restart-pending":"deployment/web,StatefulSet/db"`)
+	assert.Equal(t, "PATCH /api/v1/namespaces/web/secrets/web-tls", api.calls[4].method+" "+api.calls[4].path)
+	assert.JSONEq(t, `{"metadata":{"annotations":{"proberotator/restart-pending":null}}}`, mustJSON(t, api.calls[4].body))
 
 	changed, err = k.Deploy(t.Context(), nil, b)
 	require.NoError(t, err)
 	assert.False(t, changed, "secret holds the certificate already")
-	assert.Len(t, api.calls, 5, "only a get")
+	assert.Len(t, api.calls, 6, "only a get")
 
 	api.deny = true
 	_, err = k.Deploy(t.Context(), nil, testBundle(t))
 	require.ErrorContains(t, err, "403 secrets \"web-tls\" is forbidden")
+}
+
+func TestKubernetesAPI_DeployRetriesFailedRestart(t *testing.T) {
+	const web, db = "/apis/apps/v1/namespaces/web/deployments/web", "/apis/apps/v1/namespaces/web/statefulsets/db"
+	api := &fakeKubeAPI{broken: db}
+	ts := httptest.NewTLSServer(api)
+	defer ts.Close()
+	k, err := NewKubernetesAPI(KubernetesOptions{Secret: "web-tls", Restart: []string{"statefulset/db", "deployment/web"}, InCluster: true})
+	require.NoError(t, err)
+	k.saDir, k.server = serviceAccount(t, ts, "web"), ts.URL
+	b := testBundle(t)
+	restarts := func(path string) (n int) {
+		for _, c := range api.calls {
+			if c.path == path {
+				n++
+			}
+		}
+		return n
+	}
+
+	changed, err := k.Deploy(t.Context(), nil, b)
+	require.ErrorContains(t, err, "failed to restart statefulset/db")
+	assert.False(t, changed)
+	assert.Equal(t, 1, restarts(web), "one failure doesn't stop the others")
+
+	_, err = k.Deploy(t.Context(), nil, b)
+	require.ErrorContains(t, err, "failed to restart statefulset/db", "the error must not disappear while the restart fails")
+
+	api.broken = ""
+	changed, err = k.Deploy(t.Context(), nil, b)
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Equal(t, 3, restarts(db))
+	assert.Equal(t, 1, restarts(web), "a restarted workload is not restarted again")
+
+	changed, err = k.Deploy(t.Context(), nil, b)
+	require.NoError(t, err)
+	assert.False(t, changed)
+	assert.Equal(t, 3, restarts(db), "nothing is pending")
 }
 
 func TestKubernetesAPI_Errors(t *testing.T) {

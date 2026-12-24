@@ -51,6 +51,48 @@ docker run -d --name proberotator --env-file proberotator.env \
 
 `run` and `daemon` never work on the same storage at once: the second one exits with a lock error.
 
+## Probes
+
+Prometheus is not required. blackbox_exporter doesn't poll or store anything by itself: it probes at the moment `/probe`
+is requested. Usually Prometheus sends these requests, here proberotator does it, in every cycle (`run` on a timer, or
+`daemon` every `PROBEROTATOR_INTERVAL`, 6 hours by default):
+
+1. proberotator requests `/probe` for every address in `probe_targets`;
+2. blackbox_exporter connects to that address over TLS and returns the expiry of the certificate the server serves;
+3. proberotator takes the earliest expiry of all addresses and compares it with the threshold.
+
+```yaml
+probe:
+  source: blackbox
+  blackbox:
+    url: http://127.0.0.1:9115
+    module: tls_expiry             # set it: the default http_2xx doesn't see expired certificates
+certificates:
+  - name: example
+    probe_targets: ["example.com:443", "www.example.com:443"]   # host:port, reachable from the blackbox_exporter VM
+```
+
+The same request by hand, the answer is the certificate expiry as unix time:
+
+```sh
+curl 'http://127.0.0.1:9115/probe?module=tls_expiry&target=example.com:443' | grep probe_ssl_earliest_cert_expiry
+# probe_ssl_earliest_cert_expiry 1.7932608e+09
+```
+
+When any address gives no answer, the cycle of this certificate fails and nothing is issued.
+
+| `probe.source` | Where the expiry comes from | What it needs |
+|----------------|-----------------------------|---------------|
+| `blackbox` (default) | a fresh probe via `/probe` | blackbox_exporter only |
+| `prometheus` | the latest value in Prometheus (`/api/v1/query`) | Prometheus that already scrapes these addresses through blackbox_exporter |
+
+With `prometheus` the `instance` label must equal the address in `probe_targets`, otherwise set your own
+`probe.prometheus.query`.
+
+Internationalized domains (`президент.рф`) can be written as they are in `domains` and `probe_targets`: proberotator
+converts them to punycode (`xn--d1abbgf6aiiy.xn--p1ai`) when it loads the config, blackbox_exporter and lego get that.
+blackbox_exporter itself doesn't understand them, so use punycode in manual `/probe` requests and in Prometheus configs.
+
 ## Renewal threshold
 
 The global threshold is `PROBEROTATOR_RENEW_BEFORE_DAYS` (30 by default), a certificate can override it with
@@ -104,9 +146,28 @@ them while the provider is made). `validate`, `run` and `daemon` check at start 
 
 ## Delivery
 
+`transport` of a target (`certificates[].targets[]`) sets how the certificate gets to the server:
+
+| `transport` | Who connects | Required in the target | `integration` and its options |
+|-------------|--------------|------------------------|-------------------------------|
+| `ssh` (default) | proberotator to the server | `host`, `user`, `integration` | in the target |
+| `agent` | the agent to the daemon, needs `proberotator daemon` | `agent_id`, `token_env` (name of the env var with the agent's token) | in `agent.yml` on the server |
+
+```yaml
+targets:
+  - host: web1.example.com:22      # transport: ssh
+    user: deploy
+    integration: nginx
+    nginx: {cert_path: /etc/nginx/ssl/example.com.crt, key_path: /etc/nginx/ssl/example.com.key, sudo: true}
+  - transport: agent
+    agent_id: web2
+    token_env: PROBEROTATOR_AGENT_WEB2_TOKEN
+```
+
 - **ssh**: proberotator connects to the server (key auth, `known_hosts` is checked), stages the files in a temp dir,
   installs them next to the live ones as `*.new` with `sudo install`, backs up to `*.bak`, swaps, runs `nginx -t` and
-  rolls back on failure, otherwise reloads the service. Nothing happens when the server already has the certificate.
+  rolls back on failure, otherwise reloads the service. Nothing happens when the server already has the certificate;
+  a reload that failed is retried in the next cycle.
 - **agent**: the agent on the server polls the daemon API with a bearer token and installs the certificate the same way,
   locally. Without TLS the daemon doesn't hand private keys to agents unless `PROBEROTATOR_ALLOW_PLAIN_HTTP` is set.
 
@@ -146,7 +207,8 @@ var named in `keystore_password_env`:
 - **kubectl on a host**: over ssh or by an agent on a host with `kubectl` and a kubeconfig, see `kubectl` in the options.
 
 Both apply the secret server-side, so the private key never lands in the `last-applied-configuration` annotation.
-Ingress controllers pick up secret changes by themselves; `restart` is for workloads that read the certificate at start.
+Ingress controllers pick up secret changes by themselves; `restart` is for workloads that read the certificate at start;
+a restart that failed is retried in the next cycle.
 
 
 #### Roles for a namespace

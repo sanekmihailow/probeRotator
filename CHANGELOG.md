@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
 ### Added
 - **History of changes** in `<storage>/history.jsonl` and the `history` command (`--cert`, `--since 30d|12h|date`,
   `--limit`, `--json`): `issued` with the days the served certificate had left and the dns provider and account,
@@ -19,8 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lego library logs go there too.
 - Release workflow (`.github/workflows/release.yml`): a pushed `v*` tag makes a github release with `proberotator`
   binaries for linux and macos (amd64, arm64) in tar.gz archives with LICENSE, both READMEs and CHANGELOG,
-  `checksums.txt` and the notes of that version taken from CHANGELOG.md; a tag without a CHANGELOG section fails the
-  release. Run it by hand with a tag for releases tagged before the workflow existed.
+  named `proberotator-<os>-<arch>.tar.gz`, `SHA256SUMS` and the notes of that version taken from CHANGELOG.md. Failed
+  tests, a tag that is not on `main` or has no CHANGELOG section stop the release. Run it by hand with a tag for
+  releases tagged before the workflow existed.
+- Internationalized domains (`президент.рф`) in `domains` and `probe_targets`: they are converted to punycode when the
+  config is loaded, so blackbox_exporter, prometheus queries and lego get `xn--...`. Before, only punycode worked: the
+  probe could not resolve such a name. An invalid name is a config error, shown by `validate`.
 
 ### Changed
 - The environment example moved to `.env.example` in the repository root (was `deployments/proberotator.env.example`)
@@ -29,6 +35,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docker/setup-buildx-action@v4`, `docker/build-push-action@v7` (Node.js 20 actions are deprecated on the runners).
 - The deployer reports whether a target changed, so `deployed` means a real install, not a target that already had
   the certificate.
+
+### Fixed
+- A failed reload or restart of a service is retried in the next cycle. Before, the certificate was already on disk, so
+  the next cycle found nothing to do: the error disappeared and the service kept serving the old certificate. An empty
+  `.<file>.reload-pending` next to the certificate marks the pending reload and is removed when the reload succeeds;
+  the config test runs again before the retry. Applies to every file integration, over ssh and with the agent.
+- Kubernetes: a failed `restart` is retried in the next cycle too, through `kubectl` and with `in_cluster`. The
+  `proberotator/restart-pending` annotation of the secret lists the workloads still to restart; those already restarted
+  are not restarted again, and one failing workload no longer stops the others. No new rbac rules are needed.
 
 ## [0.1.0] - 2026-12-17
 
@@ -97,5 +112,6 @@ dns-01 when the threshold is reached, and proberotator delivers it to the server
 - **Tests** against real software in containers: openssh-server, pebble with challtestsrv, k3s, java keytool, haproxy;
   `make e2e-k8s` runs the agent pod in k3s against a daemon on the host.
 
-[Unreleased]: https://github.com/sanekmihailow/probeRotator/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/sanekmihailow/probeRotator/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/sanekmihailow/probeRotator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/sanekmihailow/probeRotator/releases/tag/v0.1.0

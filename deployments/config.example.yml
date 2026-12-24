@@ -34,13 +34,16 @@ dns:
 
 certificates:
   - name: example                  # file name in storage and lego, a-z 0-9 . _ -
-    domains: [example.com, "*.example.com"]
+    domains: [example.com, "*.example.com"]   # names like президент.рф work too, converted to punycode
     dns_account: cf-client         # overrides dns.default_provider and its credentials; or dns_provider: <code>
     renew_before_days: 14          # overrides PROBEROTATOR_RENEW_BEFORE_DAYS for this certificate
     probe_targets: ["example.com:443", "www.example.com:443"]   # host:port for the tls_expiry module
     verify: true                   # probe again after deploy
     targets:
+      # transport: ssh (default) - proberotator connects to the host and installs the certificate
+      # transport: agent - an agent on the host pulls it from "proberotator daemon"
       - name: web1                 # optional, host by default
+        transport: ssh
         host: web1.example.com:22
         user: deploy
         key_file: /etc/proberotator/id_ed25519
@@ -55,7 +58,7 @@ certificates:
           # reload_cmd: systemctl reload nginx
       - transport: agent           # the agent on web2 pulls the certificate from the daemon
         agent_id: web2
-        token_env: PROBEROTATOR_AGENT_WEB2_TOKEN
+        token_env: PROBEROTATOR_AGENT_WEB2_TOKEN   # env var with the agent's token; integration is set in its agent.yml
 
 # other integrations, the options block is named after the integration:
 #
