@@ -106,7 +106,8 @@ them while the provider is made). `validate`, `run` and `daemon` check at start 
 
 - **ssh**: proberotator connects to the server (key auth, `known_hosts` is checked), stages the files in a temp dir,
   installs them next to the live ones as `*.new` with `sudo install`, backs up to `*.bak`, swaps, runs `nginx -t` and
-  rolls back on failure, otherwise reloads the service. Nothing happens when the server already has the certificate.
+  rolls back on failure, otherwise reloads the service. Nothing happens when the server already has the certificate;
+  a reload that failed is retried in the next cycle.
 - **agent**: the agent on the server polls the daemon API with a bearer token and installs the certificate the same way,
   locally. Without TLS the daemon doesn't hand private keys to agents unless `PROBEROTATOR_ALLOW_PLAIN_HTTP` is set.
 
@@ -146,7 +147,8 @@ var named in `keystore_password_env`:
 - **kubectl on a host**: over ssh or by an agent on a host with `kubectl` and a kubeconfig, see `kubectl` in the options.
 
 Both apply the secret server-side, so the private key never lands in the `last-applied-configuration` annotation.
-Ingress controllers pick up secret changes by themselves; `restart` is for workloads that read the certificate at start.
+Ingress controllers pick up secret changes by themselves; `restart` is for workloads that read the certificate at start;
+a restart that failed is retried in the next cycle.
 
 
 #### Roles for a namespace

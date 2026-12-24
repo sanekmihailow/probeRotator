@@ -30,6 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The deployer reports whether a target changed, so `deployed` means a real install, not a target that already had
   the certificate.
 
+### Fixed
+- A failed reload or restart of a service is retried in the next cycle. Before, the certificate was already on disk, so
+  the next cycle found nothing to do: the error disappeared and the service kept serving the old certificate. An empty
+  `.<file>.reload-pending` next to the certificate marks the pending reload and is removed when the reload succeeds;
+  the config test runs again before the retry. Applies to every file integration, over ssh and with the agent.
+- Kubernetes: a failed `restart` is retried in the next cycle too, through `kubectl` and with `in_cluster`. The
+  `proberotator/restart-pending` annotation of the secret lists the workloads still to restart; those already restarted
+  are not restarted again, and one failing workload no longer stops the others. No new rbac rules are needed.
+
 ## [0.1.0] - 2026-12-17
 
 The first version: blackbox_exporter tells how many days a served certificate has left, lego issues a new one over

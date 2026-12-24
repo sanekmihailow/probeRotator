@@ -89,6 +89,42 @@ func TestKubernetes_DeployK3s(t *testing.T) {
 	out, err = ex.Run(ctx, `kubectl -n web get deployment web -o jsonpath='{.spec.template.metadata.annotations}'`)
 	require.NoError(t, err)
 	assert.Contains(t, out, "kubectl.kubernetes.io/restartedAt", "deployment restarted")
+
+	k, err = NewKubernetes(KubernetesOptions{Namespace: "web", Secret: "web-tls", Restart: []string{"deployment/late", "deployment/web"}})
+	require.NoError(t, err)
+	checkRestartRetry(ctx, t, ex, func(b bundle.Bundle) (bool, error) { return k.Deploy(ctx, ex, b) })
+}
+
+// checkRestartRetry deploys while deployment/late is missing, creates it and deploys again: only
+// late is restarted then, and the pending mark is gone. deploy restarts late and web.
+func checkRestartRetry(ctx context.Context, t *testing.T, ex containerExecutor, deploy func(b bundle.Bundle) (bool, error)) {
+	t.Helper()
+	get := func(what, jsonpath string) string {
+		out, err := ex.Run(ctx, "kubectl -n web get "+what+" -o 'jsonpath="+jsonpath+"'")
+		require.NoError(t, err)
+		return out
+	}
+	const pending, generation = `{.metadata.annotations.proberotator/restart-pending}`, `{.metadata.generation}`
+	b := testBundle(t)
+
+	_, err := deploy(b)
+	require.ErrorContains(t, err, "failed to restart deployment/late")
+	assert.Equal(t, b.Fingerprint, secretFingerprint(ctx, t, ex))
+	assert.Equal(t, "deployment/late", get("secret web-tls", pending))
+	webGeneration := get("deployment web", generation)
+
+	_, err = ex.Run(ctx, "kubectl -n web create deployment late --image=pause --replicas=0")
+	require.NoError(t, err)
+	changed, err := deploy(b)
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Contains(t, get("deployment late", "{.spec.template.metadata.annotations}"), "restartedAt")
+	assert.Equal(t, webGeneration, get("deployment web", generation), "web is not restarted again")
+	assert.Empty(t, get("secret web-tls", pending))
+
+	changed, err = deploy(b)
+	require.NoError(t, err)
+	assert.False(t, changed)
 }
 
 func secretFingerprint(ctx context.Context, t *testing.T, ex containerExecutor) string {
@@ -127,7 +163,7 @@ metadata: {name: proberotator, namespace: web}
 rules:
   - {apiGroups: [""], resources: [secrets], resourceNames: [web-tls], verbs: [get, patch]}
   - {apiGroups: [""], resources: [secrets], verbs: [create]}
-  - {apiGroups: [apps], resources: [deployments], resourceNames: [web], verbs: [get, patch]}
+  - {apiGroups: [apps], resources: [deployments], resourceNames: [web, late], verbs: [get, patch]}
 `
 	require.NoError(t, ex.WriteFile(ctx, "/tmp/role.yml", []byte(role), 0o644))
 	_, err = ex.Run(ctx, "kubectl create namespace web && kubectl -n web create deployment web --image=pause --replicas=0 && "+
@@ -172,6 +208,11 @@ rules:
 	out, err = ex.Run(ctx, `kubectl -n web get deployment web -o jsonpath='{.spec.template.metadata.annotations}'`)
 	require.NoError(t, err)
 	assert.Contains(t, out, "kubectl.kubernetes.io/restartedAt")
+
+	k, err = NewKubernetesAPI(KubernetesOptions{Secret: "web-tls", Restart: []string{"deployment/late", "deployment/web"}, InCluster: true})
+	require.NoError(t, err)
+	k.saDir, k.server = saDir, server
+	checkRestartRetry(ctx, t, ex, func(b bundle.Bundle) (bool, error) { return k.Deploy(ctx, nil, b) })
 
 	t.Run("the role limits the agent to its secret", func(t *testing.T) {
 		other, err := NewKubernetesAPI(KubernetesOptions{Secret: "someone-elses-tls", InCluster: true})

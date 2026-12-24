@@ -85,6 +85,69 @@ func TestFiles_Deploy(t *testing.T) {
 	}
 }
 
+func TestFiles_DeployRetriesFailedReload(t *testing.T) {
+	tbl := []struct {
+		name string
+		mk   func(t *testing.T, dir, testCmd, reloadCmd string) *Files
+	}{
+		{name: "nginx", mk: func(t *testing.T, dir, testCmd, reloadCmd string) *Files {
+			f, err := NewNginx(FileOptions{CertPath: dir + "/a.crt", KeyPath: dir + "/a.key", TestCmd: testCmd, ReloadCmd: reloadCmd})
+			require.NoError(t, err)
+			return f
+		}},
+		{name: "haproxy", mk: func(t *testing.T, dir, testCmd, reloadCmd string) *Files {
+			f, err := NewHAProxy(HAProxyOptions{PemPath: dir + "/a.crt", TestCmd: testCmd, ReloadCmd: reloadCmd})
+			require.NoError(t, err)
+			return f
+		}},
+		{name: "tomcat keystore", mk: func(t *testing.T, dir, testCmd, reloadCmd string) *Files {
+			t.Setenv("TEST_KEYSTORE_PASSWORD", "changeit")
+			f, err := NewTomcat(TomcatOptions{FileOptions: FileOptions{TestCmd: testCmd, ReloadCmd: reloadCmd},
+				KeystorePath: dir + "/a.crt", KeystorePasswordEnv: "TEST_KEYSTORE_PASSWORD"})
+			require.NoError(t, err)
+			return f
+		}},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			dir, b := t.TempDir(), testBundle(t)
+			marker, reloaded := dir+"/.a.crt.reload-pending", dir+"/reloaded"
+
+			changed, err := tt.mk(t, dir, "true", "false").Deploy(t.Context(), executor.Local{}, b)
+			require.ErrorContains(t, err, "failed to reload")
+			assert.False(t, changed)
+			assert.FileExists(t, marker)
+
+			_, err = tt.mk(t, dir, "true", "false").Deploy(t.Context(), executor.Local{}, b)
+			require.ErrorContains(t, err, "failed to reload", "the error must not disappear while the reload fails")
+
+			_, err = tt.mk(t, dir, "false", "touch "+reloaded).Deploy(t.Context(), executor.Local{}, b)
+			require.ErrorContains(t, err, "reload is still pending")
+			assert.NoFileExists(t, reloaded, "no reload with a broken config")
+			assert.FileExists(t, marker)
+
+			changed, err = tt.mk(t, dir, "true", "touch "+reloaded).Deploy(t.Context(), executor.Local{}, b)
+			require.NoError(t, err)
+			assert.True(t, changed)
+			assert.FileExists(t, reloaded)
+			assert.NoFileExists(t, marker)
+
+			changed, err = tt.mk(t, dir, "true", "false").Deploy(t.Context(), executor.Local{}, b)
+			require.NoError(t, err, "nothing is pending, no reload")
+			assert.False(t, changed)
+		})
+	}
+}
+
+func TestFiles_DeployRollbackClearsMarker(t *testing.T) {
+	dir := t.TempDir()
+	n, err := NewNginx(FileOptions{CertPath: dir + "/a.crt", KeyPath: dir + "/a.key", TestCmd: "false", ReloadCmd: "true"})
+	require.NoError(t, err)
+	_, err = n.Deploy(t.Context(), executor.Local{}, testBundle(t))
+	require.ErrorContains(t, err, "rolled back")
+	assert.NoFileExists(t, dir+"/.a.crt.reload-pending")
+}
+
 func TestFiles_DeployKeepsBackup(t *testing.T) {
 	dir := t.TempDir()
 	n, err := NewNginx(FileOptions{CertPath: dir + "/a.crt", KeyPath: dir + "/a.key", TestCmd: "true", ReloadCmd: "true"})
@@ -129,12 +192,14 @@ func TestFiles_DeployWithSudoAndOwner(t *testing.T) {
 		"mktemp -d /tmp/proberotator.XXXXXX",
 		"sudo -n sh -c 'install -D -m 0644 -o root -g www-data /tmp/proberotator.abc/cert.pem /etc/nginx/ssl/a.crt.new'",
 		"sudo -n sh -c 'install -D -m 0600 -o root -g www-data /tmp/proberotator.abc/key.pem /etc/nginx/ssl/a.key.new'",
+		"sudo -n sh -c 'touch /etc/nginx/ssl/.a.crt.reload-pending'",
 		`sudo -n sh -c 'if [ -f /etc/nginx/ssl/a.crt ]; then cp -p /etc/nginx/ssl/a.crt /etc/nginx/ssl/a.crt.bak && echo backup; fi'`,
 		`sudo -n sh -c 'if [ -f /etc/nginx/ssl/a.key ]; then cp -p /etc/nginx/ssl/a.key /etc/nginx/ssl/a.key.bak && echo backup; fi'`,
 		"sudo -n sh -c 'mv -f /etc/nginx/ssl/a.crt.new /etc/nginx/ssl/a.crt'",
 		"sudo -n sh -c 'mv -f /etc/nginx/ssl/a.key.new /etc/nginx/ssl/a.key'",
 		"sudo -n sh -c 'nginx -t'",
 		"sudo -n sh -c 'systemctl reload nginx'",
+		"sudo -n sh -c 'rm -f /etc/nginx/ssl/.a.crt.reload-pending'",
 		"rm -rf /tmp/proberotator.abc",
 	}, cmds)
 

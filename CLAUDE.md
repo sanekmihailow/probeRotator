@@ -80,7 +80,9 @@ CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary,
 - the daemon refuses to serve private keys to agents over plain http unless `--allow-plain-http`; agent tokens come
   from env vars named in `token_env`, compared in constant time; an unknown certificate answers 401 like a bad token
 - file integrations deploy idempotently by leaf fingerprint: stage in a temp dir as the ssh user, `install` to `*.new` with final
-  owner/mode (key 0600), back up to `*.bak`, swap, `nginx -t`, roll back on failure, reload on success
+  owner/mode (key 0600), back up to `*.bak`, swap, `nginx -t`, roll back on failure, reload on success;
+  `.<file>.reload-pending` is created before the swap and removed after the reload, while it exists an unchanged certificate
+  gets the config test and the reload again (dot file: haproxy loads any other file of a crt dir)
 - lego-lib registers dns providers explicitly in `pkg/acme/providers.go` (cloudflare, selectel, selectelv2, exec): lego's
   registry of all providers pulls ~230 modules; lego-cli has them all. credentials always come from lego's env vars
 - lego-cli needs lego v5+: flags go after the command (`lego run --path ...`). `run` renews only when lego thinks it is
@@ -102,6 +104,8 @@ CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary,
   limited by name) — verified on k3s; rejected for ssh targets by config validation
 - kubernetes secrets are applied with `--server-side`: client-side apply copies the private key into the
   last-applied-configuration annotation
+- kubernetes restarts: the `proberotator/restart-pending` annotation is applied with the certificate and lists workloads
+  still to restart; an unchanged secret gets only those restarts again, the annotation is removed when all succeed
 - yaml holds structured data only (probe, acme, dns, certificates); scalar runtime settings are flags with env vars
 
 ### Logs

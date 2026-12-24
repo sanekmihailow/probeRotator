@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,6 +48,7 @@ type KubernetesAPI struct {
 }
 
 type workload struct {
+	ref          string // as in the options, e.g. deployment/web
 	plural, name string
 }
 
@@ -66,49 +68,88 @@ func NewKubernetesAPI(opts KubernetesOptions) (*KubernetesAPI, error) {
 		if !ok || plural == "" || name == "" {
 			return nil, fmt.Errorf("kubernetes: restart %q is not deployment/<name>, statefulset/<name> or daemonset/<name>", r)
 		}
-		k.restart = append(k.restart, workload{plural: plural, name: name})
+		k.restart = append(k.restart, workload{ref: r, plural: plural, name: name})
 	}
 	return k, nil
 }
 
-// Deploy applies the secret server-side and restarts the listed workloads. It does nothing
-// when the secret already holds the certificate. The executor is not used.
+// Deploy applies the secret server-side and restarts the listed workloads. When the secret
+// already holds the certificate, it only repeats restarts that failed before. The executor is
+// not used.
 func (k *KubernetesAPI) Deploy(ctx context.Context, _ Executor, b bundle.Bundle) (bool, error) {
 	c, err := k.connect()
 	if err != nil {
 		return false, err
 	}
-	if fp, err := c.secretFingerprint(ctx, k.opts.Secret); err == nil && fp == b.Fingerprint {
-		log.Printf("[DEBUG] kubernetes: secret %s/%s already has fingerprint %s", c.namespace, k.opts.Secret, short(b.Fingerprint))
-		return false, nil
+	if fp, annotation, err := c.currentSecret(ctx, k.opts.Secret); err == nil && fp == b.Fingerprint {
+		pending := pendingRestarts(annotation, k.opts.Restart)
+		if len(pending) == 0 {
+			log.Printf("[DEBUG] kubernetes: secret %s/%s already has fingerprint %s", c.namespace, k.opts.Secret, short(b.Fingerprint))
+			return false, nil
+		}
+		log.Printf("[INFO] kubernetes: secret %s/%s is up to date, repeating failed restarts: %s",
+			c.namespace, k.opts.Secret, strings.Join(pending, ", "))
+		if err := k.restartWorkloads(ctx, c, pending); err != nil {
+			return false, err
+		}
+		return true, nil
 	}
 
+	metadata := map[string]any{"name": k.opts.Secret, "namespace": c.namespace}
+	if len(k.opts.Restart) > 0 { // written with the certificate, so an interrupted deploy leaves it too
+		metadata["annotations"] = map[string]string{restartPendingAnnotation: strings.Join(k.opts.Restart, ",")}
+	}
 	secret := map[string]any{
 		"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/tls",
-		"metadata": map[string]any{"name": k.opts.Secret, "namespace": c.namespace},
+		"metadata": metadata,
 		"data": map[string]string{
 			"tls.crt": base64.StdEncoding.EncodeToString(b.Cert),
 			"tls.key": base64.StdEncoding.EncodeToString(b.Key),
 		},
 	}
-	path := "/api/v1/namespaces/" + url.PathEscape(c.namespace) + "/secrets/" + url.PathEscape(k.opts.Secret) +
-		"?fieldManager=proberotator&force=true"
-	if err := c.patch(ctx, path, "application/apply-patch+yaml", secret); err != nil {
+	if err := c.patch(ctx, c.secretPath(k.opts.Secret)+"?fieldManager=proberotator&force=true", "application/apply-patch+yaml", secret); err != nil {
 		return false, fmt.Errorf("failed to apply secret %s/%s: %w", c.namespace, k.opts.Secret, err)
 	}
 
-	// what "kubectl rollout restart" does: a new pod template annotation starts a rollout
-	restartedAt := map[string]any{"spec": map[string]any{"template": map[string]any{"metadata": map[string]any{
-		"annotations": map[string]string{"kubectl.kubernetes.io/restartedAt": k.now().UTC().Format(time.RFC3339)}}}}}
-	for _, w := range k.restart {
-		wpath := "/apis/apps/v1/namespaces/" + url.PathEscape(c.namespace) + "/" + w.plural + "/" + url.PathEscape(w.name)
-		if err := c.patch(ctx, wpath, "application/strategic-merge-patch+json", restartedAt); err != nil {
-			return false, fmt.Errorf("secret updated, but failed to restart %s/%s: %w", w.plural, w.name, err)
-		}
+	if err := k.restartWorkloads(ctx, c, k.opts.Restart); err != nil {
+		return false, err
 	}
 	log.Printf("[INFO] kubernetes: updated secret %s/%s via the api (fingerprint %s, valid until %s)",
 		c.namespace, k.opts.Secret, short(b.Fingerprint), b.NotAfter.Format("2006-01-02"))
 	return true, nil
+}
+
+// restartWorkloads does what "kubectl rollout restart" does: a new pod template annotation starts
+// a rollout. One failure doesn't stop the others, only the failed ones stay marked as pending.
+func (k *KubernetesAPI) restartWorkloads(ctx context.Context, c *kubeClient, refs []string) error {
+	restartedAt := map[string]any{"spec": map[string]any{"template": map[string]any{"metadata": map[string]any{
+		"annotations": map[string]string{"kubectl.kubernetes.io/restartedAt": k.now().UTC().Format(time.RFC3339)}}}}}
+	var failed []string
+	var errs []error
+	for _, w := range k.restart {
+		if !slices.Contains(refs, w.ref) {
+			continue
+		}
+		wpath := "/apis/apps/v1/namespaces/" + url.PathEscape(c.namespace) + "/" + w.plural + "/" + url.PathEscape(w.name)
+		if err := c.patch(ctx, wpath, "application/strategic-merge-patch+json", restartedAt); err != nil {
+			failed = append(failed, w.ref)
+			errs = append(errs, restartError(w.ref, err))
+		}
+	}
+	if len(failed) == len(refs) {
+		return errors.Join(errs...) // nothing to restart, or the mark lists them already
+	}
+	var mark any // null removes the annotation
+	if len(failed) > 0 {
+		mark = strings.Join(failed, ",")
+	}
+	patch := map[string]any{"metadata": map[string]any{"annotations": map[string]any{restartPendingAnnotation: mark}}}
+	err := c.patch(context.WithoutCancel(ctx), c.secretPath(k.opts.Secret), "application/merge-patch+json", patch)
+	if err != nil {
+		log.Printf("[WARN] kubernetes: failed to update pending restarts of secret %s/%s, they will be repeated: %v",
+			c.namespace, k.opts.Secret, err)
+	}
+	return errors.Join(errs...)
 }
 
 // kubeClient is a connection to the api server with the service account token.
@@ -152,20 +193,28 @@ func (k *KubernetesAPI) connect() (*kubeClient, error) {
 		http: &http.Client{Timeout: 30 * time.Second, Transport: transport}}, nil
 }
 
-// secretFingerprint returns the fingerprint of tls.crt in the secret.
-func (c *kubeClient) secretFingerprint(ctx context.Context, name string) (string, error) {
-	path := "/api/v1/namespaces/" + url.PathEscape(c.namespace) + "/secrets/" + url.PathEscape(name)
-	body, err := c.do(ctx, http.MethodGet, path, "", nil)
+func (c *kubeClient) secretPath(name string) string {
+	return "/api/v1/namespaces/" + url.PathEscape(c.namespace) + "/secrets/" + url.PathEscape(name)
+}
+
+// currentSecret returns the fingerprint of tls.crt in the secret and the annotation with
+// pending restarts.
+func (c *kubeClient) currentSecret(ctx context.Context, name string) (fingerprint, pending string, err error) {
+	body, err := c.do(ctx, http.MethodGet, c.secretPath(name), "", nil)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	var secret struct {
+		Metadata struct {
+			Annotations map[string]string `json:"annotations"`
+		} `json:"metadata"`
 		Data map[string][]byte `json:"data"` // base64 in json, decoded by encoding/json
 	}
 	if err := json.Unmarshal(body, &secret); err != nil {
-		return "", fmt.Errorf("failed to decode secret: %w", err)
+		return "", "", fmt.Errorf("failed to decode secret: %w", err)
 	}
-	return bundle.Fingerprint(secret.Data["tls.crt"])
+	fp, err := bundle.Fingerprint(secret.Data["tls.crt"])
+	return fp, secret.Metadata.Annotations[restartPendingAnnotation], err
 }
 
 func (c *kubeClient) patch(ctx context.Context, path, contentType string, obj any) error {
