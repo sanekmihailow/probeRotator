@@ -1,0 +1,10 @@
+probe:
+  blackbox: {url: "http://127.0.0.1:9115"}
+acme: {email: admin@example.com}
+dns: {default_provider: selectelv2}
+certificates:
+  - name: idn
+    domains: ["прези дент.рф"]
+    probe_targets: ["прези_дент.рф:443"]
+    targets:
+      - {transport: agent, agent_id: web1, token_env: AGENT_TOKEN}

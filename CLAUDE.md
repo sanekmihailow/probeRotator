@@ -27,7 +27,8 @@ Task, plan and backlog: `.md/TASK_0.md`, `.md/PLAN_0.md`, `.md/BACKLOG.md` (not 
 
 ```
 cmd/proberotator/      cli (go-flags), one file per command; main.go maps the active command to command.run(ctx)
-pkg/config/            yaml config, strict decoding (unknown keys fail), defaults, validation; agent.go for agent.yml
+pkg/config/            yaml config, strict decoding (unknown keys fail), defaults, validation; agent.go for agent.yml;
+                       idn.go: domains and probe_targets to punycode on load
 pkg/bundle/            Bundle (cert, key, not_after, fingerprint), Leaf, DaysLeft, SameDomains, SelfSigned for tests
 pkg/executor/          Interface; Local (agent) and Remote (ssh + sftp, known_hosts required unless explicitly disabled)
 pkg/integration/       Interface{Deploy}; Executor consumer interface + mocks/; files.go: one file installer, presets per

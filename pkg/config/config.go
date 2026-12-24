@@ -137,7 +137,7 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	c.setDefaults()
-	if err := c.Validate(); err != nil {
+	if err := errors.Join(c.domainsToASCII(), c.Validate()); err != nil {
 		return nil, fmt.Errorf("invalid config %s: %w", path, err)
 	}
 	return &c, nil

@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   binaries for linux and macos (amd64, arm64) in tar.gz archives with LICENSE, both READMEs and CHANGELOG,
   `checksums.txt` and the notes of that version taken from CHANGELOG.md; a tag without a CHANGELOG section fails the
   release. Run it by hand with a tag for releases tagged before the workflow existed.
+- Internationalized domains (`президент.рф`) in `domains` and `probe_targets`: they are converted to punycode when the
+  config is loaded, so blackbox_exporter, prometheus queries and lego get `xn--...`. Before, only punycode worked: the
+  probe could not resolve such a name. An invalid name is a config error, shown by `validate`.
 
 ### Changed
 - The environment example moved to `.env.example` in the repository root (was `deployments/proberotator.env.example`)
