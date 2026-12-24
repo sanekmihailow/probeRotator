@@ -31,10 +31,16 @@ func NewTomcat(opts TomcatOptions) (*Files, error) {
 	if !pemSet && opts.ChainPath != "" {
 		return nil, errors.New("tomcat: chain_path needs cert_path and key_path")
 	}
+	if !pemSet && opts.CertMode != "" {
+		return nil, errors.New("tomcat: cert_mode needs cert_path and key_path, use key_mode for the keystore")
+	}
 	if pemSet {
 		if err := checkPEMPaths("tomcat", opts.FileOptions); err != nil {
 			return nil, err
 		}
+	}
+	if err := opts.setModes("tomcat"); err != nil {
+		return nil, err
 	}
 	def := filePresets["tomcat"]
 	opts.TestCmd = withDefault(opts.TestCmd, def.test)

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `key_mode` and `cert_mode` of installed files, for keys read through a group (`owner: root:ssl-cert`, `key_mode: "0640"`).
+  `cert_mode` (0644 by default) is for `cert_path` and `chain_path`, `key_mode` (0600 by default) for `key_path`, the
+  tomcat keystore and the haproxy `pem_path`, which holds the key too. Any octal mode is accepted, a key open to every
+  user is logged as a warning. A changed mode applies when the next certificate is installed.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

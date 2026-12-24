@@ -163,3 +163,26 @@ func TestLoad_InClusterIsNotForSSH(t *testing.T) {
 		Kubernetes: &integration.KubernetesOptions{Secret: "s", InCluster: true}}
 	require.ErrorContains(t, c.Validate(), "kubernetes in_cluster is for an agent running in the cluster, not for ssh")
 }
+
+func TestLoadAgent_FileModes(t *testing.T) {
+	tbl := []struct{ name, yaml, wantErr string }{
+		{name: "unquoted", yaml: "integration: nginx, nginx: {cert_path: /a.crt, key_path: /a.key, key_mode: 0640}"},
+		{name: "quoted", yaml: `integration: nginx, nginx: {cert_path: /a.crt, key_path: /a.key, key_mode: "0640"}`},
+		{name: "invalid", yaml: "integration: nginx, nginx: {cert_path: /a.crt, key_path: /a.key, key_mode: rw}", wantErr: `key_mode "rw"`},
+		{name: "cert_mode of haproxy", yaml: "integration: haproxy, haproxy: {pem_path: /a.pem, cert_mode: 0644}",
+			wantErr: "cert_mode"},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "agent.yml")
+			require.NoError(t, os.WriteFile(file, []byte("certificates:\n  - {name: example, "+tt.yaml+"}\n"), 0o600))
+			a, err := LoadAgent(file)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "0640", a.Certificates[0].Nginx.KeyMode)
+		})
+	}
+}

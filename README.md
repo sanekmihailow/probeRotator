@@ -186,6 +186,26 @@ targets:
 
 `test_cmd` and `reload_cmd` override the defaults, `-` turns a command off.
 
+Owner and mode of the installed files are set in the options of the integration (not for `kubernetes`):
+
+| Option | Applies to | Default |
+|--------|------------|---------|
+| `owner` | all installed files, `user` or `user:group` | the user who installs, root with `sudo` |
+| `cert_mode` | `cert_path`, `chain_path` | `0644` |
+| `key_mode` | `key_path`, `keystore_path` of tomcat, `pem_path` of haproxy (the key is in that file) | `0600` |
+
+```yaml
+nginx:
+  cert_path: /etc/ssl/certs/example.com.crt
+  key_path: /etc/ssl/private/example.com.key
+  owner: root:ssl-cert
+  key_mode: "0640"                 # services in the ssl-cert group read the key
+  sudo: true
+```
+
+Any octal mode is accepted; when it opens the key to every user on the host, proberotator logs a warning. A changed
+owner or mode applies when the next certificate is installed: files already in place are left as they are.
+
 Tomcat keystores are written by proberotator itself, no JDK or keytool on the server; the password comes from the env
 var named in `keystore_password_env`:
 
