@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A target is tried once per cycle. A pending deploy was followed by a second one to the same host when the probe still
   saw the old certificate: right after a reload, or after a failure. It doubled the errors in the log and left an extra
   `redeployed` in the history.
+- `verify: true` probes up to 5 times, 2 seconds apart, instead of once right after the deploy: a service that takes a
+  moment to reload (nginx with a big config) made a successful renewal look failed.
 - Extra words after a command are an error: `check example.com` silently checked every certificate, now it says to use
   `--cert`.
 

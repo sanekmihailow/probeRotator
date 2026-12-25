@@ -96,7 +96,8 @@ func newEnv(t *testing.T, probeDays map[string]int, issueErr error, failDeploy m
 
 func (e *env) rotator(cert config.Certificate) *Rotator {
 	return &Rotator{Certificates: []config.Certificate{cert}, RenewBeforeDays: 30,
-		Prober: e.prober, Issuer: e.issuer, Deployer: e.deployer, Store: e.store, Now: func() time.Time { return now }}
+		Prober: e.prober, Issuer: e.issuer, Deployer: e.deployer, Store: e.store, Now: func() time.Time { return now },
+		VerifyDelay: time.Millisecond}
 }
 
 func (e *env) deployedTo() []string {
@@ -325,20 +326,22 @@ func TestRotator_Force(t *testing.T) {
 func TestRotator_Verify(t *testing.T) {
 	tbl := []struct {
 		name         string
-		probeAfter   int
+		oldProbes    int // probes answered with the old certificate, two of them before the issue
 		wantErr      string
 		wantProbeCnt int
 	}{
-		{name: "probe sees new cert", probeAfter: 90, wantProbeCnt: 4},
-		{name: "probe still sees old cert", probeAfter: 3, wantErr: "probe still shows 3 days left", wantProbeCnt: 4},
+		{name: "probe sees new cert", oldProbes: 2, wantProbeCnt: 4},
+		{name: "service reloads slowly", oldProbes: 6, wantProbeCnt: 8},
+		{name: "probe still sees old cert", oldProbes: 100, wantErr: "probe still shows 3 days left", wantProbeCnt: 12},
 	}
 	for _, tt := range tbl {
 		t.Run(tt.name, func(t *testing.T) {
-			probe := map[string]int{"example.com:443": 3, "www.example.com:443": 3}
-			e := newEnv(t, probe, nil, nil)
-			e.deployer.DeployFunc = func(context.Context, config.Certificate, config.Target, bundle.Bundle) (bool, error) {
-				probe["example.com:443"], probe["www.example.com:443"] = tt.probeAfter, tt.probeAfter
-				return true, nil
+			e := newEnv(t, nil, nil, nil)
+			e.prober.NotAfterFunc = func(context.Context, string) (time.Time, error) {
+				if len(e.prober.NotAfterCalls()) <= tt.oldProbes {
+					return now.AddDate(0, 0, 3), nil
+				}
+				return now.AddDate(0, 0, 90), nil
 			}
 			cert := testCert(nil)
 			cert.Verify = true

@@ -61,6 +61,12 @@ const (
 	ActionFailed     = "failed"     // issue failed, nothing deployed
 )
 
+// probes after a deploy, for certificates with verify
+const (
+	verifyAttempts     = 5
+	defaultVerifyDelay = 2 * time.Second
+)
+
 // Rotator renews certificates.
 type Rotator struct {
 	Certificates    []config.Certificate
@@ -75,6 +81,8 @@ type Rotator struct {
 	Store    Store
 	History  History          // optional, records issues and deploys
 	Now      func() time.Time // time.Now when nil
+
+	VerifyDelay time.Duration // pause between probes after a deploy, 2s when zero
 }
 
 // Result describes what happened to one certificate.
@@ -262,7 +270,27 @@ func (r *Rotator) probe(ctx context.Context, cert config.Certificate) (time.Time
 }
 
 // verify probes again after a deploy and fails if the probe still sees an expiring certificate.
+// A reload returns before the service serves the new certificate, so it takes several attempts.
 func (r *Rotator) verify(ctx context.Context, cert config.Certificate, threshold int) error {
+	delay := r.VerifyDelay
+	if delay <= 0 {
+		delay = defaultVerifyDelay
+	}
+	for attempt := 1; ; attempt++ {
+		err := r.verifyOnce(ctx, cert, threshold)
+		if err == nil || attempt == verifyAttempts {
+			return err
+		}
+		log.Printf("[DEBUG] %s: attempt %d of %d, next in %s: %v", cert.Name, attempt, verifyAttempts, delay, err)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(delay):
+		}
+	}
+}
+
+func (r *Rotator) verifyOnce(ctx context.Context, cert config.Certificate, threshold int) error {
 	notAfter, err := r.probe(ctx, cert)
 	if err != nil {
 		return fmt.Errorf("verify after deploy: %w", err)
