@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 
+	log "github.com/go-pkgz/lgr"
+
 	"github.com/sanekmihailow/proberotator/pkg/config"
 )
 
@@ -22,6 +24,9 @@ func (c *validateCmd) run(ctx context.Context) error {
 	conf, err := config.Load(c.Config)
 	if err != nil {
 		return err
+	}
+	if isReservedEmail(conf.ACME.Email) {
+		log.Printf("[WARN] acme.email %s is on a domain reserved for examples, let's encrypt refuses to register it", conf.ACME.Email)
 	}
 	_, check := c.newIssuer(conf, "")
 	if err := checkProviders(ctx, check, conf.Certificates, conf.DNS); err != nil {
@@ -45,4 +50,16 @@ func (c *validateCmd) run(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// isReservedEmail reports whether the domain is reserved for documentation and tests (rfc 2606),
+// most likely left from the example config.
+func isReservedEmail(email string) bool {
+	domain := "." + strings.ToLower(email[strings.LastIndex(email, "@")+1:])
+	for _, reserved := range []string{".example.com", ".example.net", ".example.org", ".example", ".test", ".invalid", ".localhost"} {
+		if strings.HasSuffix(domain, reserved) {
+			return true
+		}
+	}
+	return false
 }

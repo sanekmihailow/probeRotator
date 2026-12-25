@@ -49,6 +49,22 @@ func TestValidateCmd(t *testing.T) {
 	})
 }
 
+func TestIsReservedEmail(t *testing.T) {
+	tbl := []struct {
+		email string
+		want  bool
+	}{
+		{email: "admin@example.com", want: true},
+		{email: "admin@mail.Example.org", want: true},
+		{email: "admin@host.test", want: true},
+		{email: "admin@myexample.com"},
+		{email: "admin@example.com.ru"},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.email, func(t *testing.T) { assert.Equal(t, tt.want, isReservedEmail(tt.email)) })
+	}
+}
+
 func TestValidateCmd_DNSAccounts(t *testing.T) {
 	t.Setenv("SELECTELV2_USERNAME", "u")
 	t.Setenv("SELECTELV2_PASSWORD", "p")

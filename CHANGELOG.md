@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `check --cert <name>` (repeatable) probes only the given certificates, as `run --cert` does. Unlike `run --dry-run` it
   doesn't need the storage, so it works while the daemon runs and as any user who can read the config.
+- `validate` warns when `acme.email` is still on a domain like `example.com`: the ca refuses it, and only at the first
+  issue.
 
 ### Fixed
 - Extra words after a command are an error: `check example.com` silently checked every certificate, now it says to use
