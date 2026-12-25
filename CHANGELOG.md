@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `check --cert <name>` (repeatable) probes only the given certificates, as `run --cert` does. Unlike `run --dry-run` it
   doesn't need the storage, so it works while the daemon runs and as any user who can read the config.
 
+### Fixed
+- Extra words after a command are an error: `check example.com` silently checked every certificate, now it says to use
+  `--cert`.
+
 ## [0.4.0] - 2026-12-25
 
 ### Added

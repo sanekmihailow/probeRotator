@@ -28,6 +28,10 @@ func TestParseArgs(t *testing.T) {
 		{name: "empty debug env is off", args: []string{"daemon"}, env: new(""), wantCmd: "daemon"},
 		{name: "old flag is gone", args: []string{"--dbg", "run"}, wantErr: "unknown flag `dbg'"},
 		{name: "no command", args: []string{}, wantErr: "Please specify one command"},
+		{name: "certificate without --cert", args: []string{"check", "example.com"},
+			wantErr: "unexpected arguments of check: example.com, for one certificate use: check --cert example.com"},
+		{name: "extra words", args: []string{"validate", "a", "b"}, wantErr: "unexpected arguments of validate: a b"},
+		{name: "cert option", args: []string{"check", "--cert", "example"}, wantCmd: "check"},
 	}
 	for _, tt := range tbl {
 		t.Run(tt.name, func(t *testing.T) {
