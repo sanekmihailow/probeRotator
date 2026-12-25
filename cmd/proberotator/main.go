@@ -86,7 +86,7 @@ func main() {
 
 // boolEnvs are env vars of boolean options. go-flags turns an option on when its env var is
 // set to an empty string, e.g. "PROBEROTATOR_ALLOW_PLAIN_HTTP=" in an env file; empty means unset here.
-var boolEnvs = []string{"PROBEROTATOR_DEBUG", "PROBEROTATOR_ALLOW_PLAIN_HTTP"}
+var boolEnvs = []string{"PROBEROTATOR_DEBUG", "PROBEROTATOR_ALLOW_PLAIN_HTTP", "PROBEROTATOR_AGENT_REMOTE"}
 
 // parseArgs parses the command line and returns the active command. Global options such as
 // --debug are accepted before and after the command name.

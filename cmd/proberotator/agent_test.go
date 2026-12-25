@@ -114,6 +114,9 @@ func TestAgentCmd_Errors(t *testing.T) {
 			wantErr: "failed to read ca cert"},
 		{name: "short interval", cmd: agentCmd{Server: "https://r", Token: "t", Config: "../../pkg/config/testdata/agent.yml",
 			Interval: time.Second}, wantErr: "interval 1s is too short"},
+		{name: "remote over http", cmd: agentCmd{Server: "http://r", Token: "t", Remote: true}, wantErr: "plain http is refused"},
+		{name: "remote as root", cmd: agentCmd{Server: "https://r", Token: "t", Remote: true, geteuid: func() int { return 0 }},
+			wantErr: "not as root"},
 	}
 	for _, tt := range tbl {
 		t.Run(tt.name, func(t *testing.T) {

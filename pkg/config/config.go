@@ -4,7 +4,6 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"net/url"
@@ -12,8 +11,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/sanekmihailow/proberotator/pkg/integration"
 	"github.com/sanekmihailow/proberotator/pkg/probe"
@@ -321,10 +318,8 @@ func decodeFile(path string, out any) error {
 	if err != nil {
 		return fmt.Errorf("failed to read config: %w", err)
 	}
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(out); err != nil {
-		return fmt.Errorf("failed to parse config %s: %w", path, err)
+	if err := decodeStrict(data, out); err != nil {
+		return fmt.Errorf("config %s: %w", path, err)
 	}
 	return nil
 }

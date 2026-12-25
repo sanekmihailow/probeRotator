@@ -111,6 +111,9 @@ spec:
             - {name: PROBEROTATOR_AGENT_CONFIG, value: /etc/proberotator/agent.yml}
             - {name: PROBEROTATOR_SERVER, value: "https://rotator.example.com:8443"}
             - {name: PROBEROTATOR_AGENT_CA_CERT, value: /etc/proberotator/secret/api-ca.crt}
+            # namespaces, secrets and restarts described on the rotator, agent.yml only overrides
+            # them; the roles above are still needed
+            # - {name: PROBEROTATOR_AGENT_REMOTE, value: "true"}
             - name: PROBEROTATOR_AGENT_TOKEN
               valueFrom: {secretKeyRef: {name: proberotator-agent, key: token}}
           securityContext:

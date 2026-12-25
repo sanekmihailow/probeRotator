@@ -10,12 +10,15 @@ import (
 // Agent is the config of the pull agent running on a target host.
 type Agent struct {
 	Certificates []AgentCertificate `yaml:"certificates"`
+	Templates    any                `yaml:"templates"` // a place for yaml anchors, not used by itself
 }
 
 // AgentCertificate is a certificate the agent fetches from the rotator and installs locally.
 type AgentCertificate struct {
 	Name               string `yaml:"name"` // must match certificates[].name on the rotator
 	integration.Config `yaml:",inline"`
+
+	present []string // options set in the file, known only for overrides
 }
 
 // LoadAgent reads and validates the agent config.
