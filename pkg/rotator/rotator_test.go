@@ -1,11 +1,14 @@
 package rotator
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	log "github.com/go-pkgz/lgr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -93,7 +96,8 @@ func newEnv(t *testing.T, probeDays map[string]int, issueErr error, failDeploy m
 
 func (e *env) rotator(cert config.Certificate) *Rotator {
 	return &Rotator{Certificates: []config.Certificate{cert}, RenewBeforeDays: 30,
-		Prober: e.prober, Issuer: e.issuer, Deployer: e.deployer, Store: e.store, Now: func() time.Time { return now }}
+		Prober: e.prober, Issuer: e.issuer, Deployer: e.deployer, Store: e.store, Now: func() time.Time { return now },
+		VerifyDelay: time.Millisecond}
 }
 
 func (e *env) deployedTo() []string {
@@ -223,6 +227,65 @@ func TestRotator_StoredCertNewerThanServed(t *testing.T) {
 	}
 }
 
+func TestRotator_TargetIsTriedOncePerCycle(t *testing.T) {
+	tbl := []struct {
+		name        string
+		pending     []string
+		fail        map[string]bool
+		wantTried   []string
+		wantPending []string
+		wantAction  string
+	}{
+		{name: "all delivered, the probe is too early", pending: []string{"web1", "web2"}, wantTried: []string{"web1", "web2"},
+			wantAction: ActionNone},
+		{name: "all failed", pending: []string{"web1", "web2"}, fail: map[string]bool{"web1": true, "web2": true},
+			wantTried: []string{"web1", "web2"}, wantPending: []string{"web1", "web2"}, wantAction: ActionNone},
+		{name: "the other target is redeployed, the failure is kept", pending: []string{"web2"}, fail: map[string]bool{"web2": true},
+			wantTried: []string{"web2", "web1"}, wantPending: []string{"web2"}, wantAction: ActionRedeployed},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, map[string]int{"example.com:443": 3, "www.example.com:443": 3}, nil, tt.fail)
+			stored := testBundle(t, now.AddDate(0, 0, 80))
+			e.stored, e.meta = &stored, store.Meta{Domains: stored.Domains, NotAfter: stored.NotAfter, Pending: tt.pending}
+
+			results, err := e.rotator(testCert(nil)).Run(t.Context())
+			assert.Equal(t, len(tt.fail) > 0, err != nil)
+			assert.Equal(t, tt.wantTried, e.deployedTo())
+			assert.Equal(t, tt.wantPending, e.meta.Pending)
+			assert.Equal(t, tt.wantPending, results[0].Failed)
+			assert.Equal(t, tt.wantAction, results[0].Action)
+			assert.Empty(t, e.issuer.IssueCalls())
+		})
+	}
+}
+
+func TestRotator_WarnsAboutOlderServedCert(t *testing.T) {
+	tbl := []struct {
+		name       string
+		storedDays int
+		wantWarn   bool
+	}{
+		{name: "older certificate is back", storedDays: 80, wantWarn: true},
+		{name: "stored certificate is served", storedDays: 40},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			log.Setup(log.Out(&logs), log.Err(&logs))
+			t.Cleanup(func() { log.Setup() })
+			e := newEnv(t, map[string]int{"example.com:443": 40, "www.example.com:443": 40}, nil, nil)
+			stored := testBundle(t, now.AddDate(0, 0, tt.storedDays))
+			e.stored, e.meta = &stored, store.Meta{Domains: stored.Domains, NotAfter: stored.NotAfter}
+
+			_, err := e.rotator(testCert(nil)).Run(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantWarn, strings.Contains(logs.String(), "the server has an older certificate than the stored one"))
+			assert.Empty(t, e.deployedTo(), "only a warning")
+		})
+	}
+}
+
 func TestRotator_StoredCertForOtherDomainsIsIgnored(t *testing.T) {
 	e := newEnv(t, map[string]int{"example.com:443": 3, "www.example.com:443": 3}, nil, nil)
 	old := testBundle(t, now.AddDate(0, 0, 80))
@@ -263,20 +326,22 @@ func TestRotator_Force(t *testing.T) {
 func TestRotator_Verify(t *testing.T) {
 	tbl := []struct {
 		name         string
-		probeAfter   int
+		oldProbes    int // probes answered with the old certificate, two of them before the issue
 		wantErr      string
 		wantProbeCnt int
 	}{
-		{name: "probe sees new cert", probeAfter: 90, wantProbeCnt: 4},
-		{name: "probe still sees old cert", probeAfter: 3, wantErr: "probe still shows 3 days left", wantProbeCnt: 4},
+		{name: "probe sees new cert", oldProbes: 2, wantProbeCnt: 4},
+		{name: "service reloads slowly", oldProbes: 6, wantProbeCnt: 8},
+		{name: "probe still sees old cert", oldProbes: 100, wantErr: "probe still shows 3 days left", wantProbeCnt: 12},
 	}
 	for _, tt := range tbl {
 		t.Run(tt.name, func(t *testing.T) {
-			probe := map[string]int{"example.com:443": 3, "www.example.com:443": 3}
-			e := newEnv(t, probe, nil, nil)
-			e.deployer.DeployFunc = func(context.Context, config.Certificate, config.Target, bundle.Bundle) (bool, error) {
-				probe["example.com:443"], probe["www.example.com:443"] = tt.probeAfter, tt.probeAfter
-				return true, nil
+			e := newEnv(t, nil, nil, nil)
+			e.prober.NotAfterFunc = func(context.Context, string) (time.Time, error) {
+				if len(e.prober.NotAfterCalls()) <= tt.oldProbes {
+					return now.AddDate(0, 0, 3), nil
+				}
+				return now.AddDate(0, 0, 90), nil
 			}
 			cert := testCert(nil)
 			cert.Verify = true

@@ -61,6 +61,12 @@ const (
 	ActionFailed     = "failed"     // issue failed, nothing deployed
 )
 
+// probes after a deploy, for certificates with verify
+const (
+	verifyAttempts     = 5
+	defaultVerifyDelay = 2 * time.Second
+)
+
 // Rotator renews certificates.
 type Rotator struct {
 	Certificates    []config.Certificate
@@ -75,6 +81,8 @@ type Rotator struct {
 	Store    Store
 	History  History          // optional, records issues and deploys
 	Now      func() time.Time // time.Now when nil
+
+	VerifyDelay time.Duration // pause between probes after a deploy, 2s when zero
 }
 
 // Result describes what happened to one certificate.
@@ -123,8 +131,10 @@ func (r *Rotator) process(ctx context.Context, cert config.Certificate) Result {
 	}
 
 	// finish deploys of an already issued certificate first, it is never reissued for that
+	var tried []string
 	if hasStored && len(meta.Pending) > 0 && !r.DryRun {
-		r.deploy(ctx, cert, stored, meta.Pending, &res)
+		tried = meta.Pending
+		r.deploy(ctx, cert, stored, tried, &res)
 	}
 
 	notAfter, err := r.probe(ctx, cert)
@@ -134,6 +144,11 @@ func (r *Rotator) process(ctx context.Context, cert config.Certificate) Result {
 	}
 	res.Probed, res.DaysLeft = true, bundle.DaysLeft(notAfter, r.now())
 	if res.DaysLeft > res.Threshold && !r.Force {
+		if hasStored && stored.NotAfter.After(notAfter) && len(tried) == 0 {
+			log.Printf("[WARN] %s: the server has an older certificate than the stored one (until %s, stored until %s), it may have "+
+				"been put back by someone; the stored one is deployed again at %d days left", cert.Name,
+				notAfter.Format(time.DateOnly), stored.NotAfter.Format(time.DateOnly), res.Threshold)
+		}
 		log.Printf("[INFO] %s: %d days left, threshold %d, nothing to do", cert.Name, res.DaysLeft, res.Threshold)
 		return res
 	}
@@ -141,13 +156,20 @@ func (r *Rotator) process(ctx context.Context, cert config.Certificate) Result {
 	// the stored certificate expires later than the served one, so it is newer than what the
 	// probe sees: deploy it again instead of reissuing, repeated issues hit the ca rate limits
 	if hasStored && stored.NotAfter.After(notAfter) && !r.Force {
+		rest := slices.DeleteFunc(targetIDs(cert.Targets), func(id string) bool { return slices.Contains(tried, id) })
+		if len(rest) == 0 {
+			// a service may need a moment to reload, and a failed target is retried in the next cycle
+			log.Printf("[INFO] %s: probe still shows %d days left, every target was tried in this cycle, next cycle checks again",
+				cert.Name, res.DaysLeft)
+			return res
+		}
 		log.Printf("[WARN] %s: probe shows %d days left, but the stored certificate is valid until %s, redeploying it",
 			cert.Name, res.DaysLeft, stored.NotAfter.Format(time.DateOnly))
 		res.Action = ActionRedeployed
 		if !r.DryRun {
 			r.record(history.Event{Cert: cert.Name, Action: history.ActionRedeployed, Fingerprint: stored.Fingerprint,
 				NotAfter: stored.NotAfter, DaysLeft: &res.DaysLeft})
-			r.deploy(ctx, cert, stored, targetIDs(cert.Targets), &res)
+			r.deploy(ctx, cert, stored, rest, &res)
 		}
 		return res
 	}
@@ -187,6 +209,7 @@ func (r *Rotator) issueAndDeploy(ctx context.Context, cert config.Certificate, r
 	issue.Action, issue.Fingerprint, issue.NotAfter = history.ActionIssued, b.Fingerprint, b.NotAfter
 	r.record(issue)
 	res.Action = ActionIssued
+	res.Deployed, res.Failed = nil, nil // of the previous certificate, tried earlier in this cycle
 	if days := bundle.DaysLeft(b.NotAfter, r.now()); days <= res.Threshold {
 		log.Printf("[WARN] %s: the ca issued a certificate for %d days, not more than the threshold %d: "+
 			"it will be renewed on every cycle, lower renew_before_days", cert.Name, days, res.Threshold)
@@ -201,7 +224,6 @@ func (r *Rotator) issueAndDeploy(ctx context.Context, cert config.Certificate, r
 
 // deploy delivers b to the targets with the given ids and stores which of them still fail.
 func (r *Rotator) deploy(ctx context.Context, cert config.Certificate, b bundle.Bundle, ids []string, res *Result) {
-	var failed []string
 	var errs []error
 	for _, t := range cert.Targets {
 		if !slices.Contains(ids, t.ID()) {
@@ -212,7 +234,7 @@ func (r *Rotator) deploy(ctx context.Context, cert config.Certificate, b bundle.
 		changed, err := r.Deployer.Deploy(ctx, cert, t, b)
 		if err != nil {
 			log.Printf("[WARN] %s: deploy to %s failed, will retry next cycle: %v", cert.Name, t.ID(), err)
-			failed = append(failed, t.ID())
+			res.Failed = append(res.Failed, t.ID())
 			errs = append(errs, fmt.Errorf("deploy to %s: %w", t.ID(), err))
 			ev.Action, ev.Error = history.ActionDeployFailed, err.Error()
 			r.record(ev)
@@ -225,8 +247,7 @@ func (r *Rotator) deploy(ctx context.Context, cert config.Certificate, b bundle.
 			r.record(ev)
 		}
 	}
-	res.Failed = failed
-	if err := r.Store.SetPending(cert.Name, failed); err != nil {
+	if err := r.Store.SetPending(cert.Name, res.Failed); err != nil {
 		errs = append(errs, fmt.Errorf("failed to update pending targets: %w", err))
 	}
 	res.Err = errors.Join(append([]error{res.Err}, errs...)...)
@@ -249,7 +270,27 @@ func (r *Rotator) probe(ctx context.Context, cert config.Certificate) (time.Time
 }
 
 // verify probes again after a deploy and fails if the probe still sees an expiring certificate.
+// A reload returns before the service serves the new certificate, so it takes several attempts.
 func (r *Rotator) verify(ctx context.Context, cert config.Certificate, threshold int) error {
+	delay := r.VerifyDelay
+	if delay <= 0 {
+		delay = defaultVerifyDelay
+	}
+	for attempt := 1; ; attempt++ {
+		err := r.verifyOnce(ctx, cert, threshold)
+		if err == nil || attempt == verifyAttempts {
+			return err
+		}
+		log.Printf("[DEBUG] %s: attempt %d of %d, next in %s: %v", cert.Name, attempt, verifyAttempts, delay, err)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(delay):
+		}
+	}
+}
+
+func (r *Rotator) verifyOnce(ctx context.Context, cert config.Certificate, threshold int) error {
 	notAfter, err := r.probe(ctx, cert)
 	if err != nil {
 		return fmt.Errorf("verify after deploy: %w", err)

@@ -26,6 +26,8 @@ type prober interface {
 type checkCmd struct {
 	configOpts
 
+	Certs []string `long:"cert" description:"check only this certificate, repeatable"`
+
 	out    io.Writer
 	prober prober
 	now    func() time.Time
@@ -33,6 +35,10 @@ type checkCmd struct {
 
 func (c *checkCmd) run(ctx context.Context) error {
 	conf, err := config.Load(c.Config)
+	if err != nil {
+		return err
+	}
+	certs, err := selectCerts(conf.Certificates, c.Certs)
 	if err != nil {
 		return err
 	}
@@ -49,7 +55,7 @@ func (c *checkCmd) run(ctx context.Context) error {
 	tw := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(tw, "CERTIFICATE\tTARGET\tNOT AFTER\tDAYS LEFT\tTHRESHOLD\tDECISION")
 	var errs []error
-	for _, cert := range conf.Certificates {
+	for _, cert := range certs {
 		threshold := cert.RenewBefore(c.RenewBeforeDays)
 		for _, target := range cert.ProbeTargets {
 			notAfter, err := c.prober.NotAfter(ctx, target)

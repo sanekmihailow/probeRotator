@@ -26,7 +26,7 @@ Check the setup, nothing is changed:
 
 ```sh
 proberotator validate   # config, lego v5 present, dns provider credentials set
-proberotator check      # days left and what would be done: ok / renew
+proberotator check      # days left and what would be done: ok / renew; --cert name for one certificate
 proberotator run --dry-run
 ```
 

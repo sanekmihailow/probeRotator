@@ -98,8 +98,12 @@ func parseArgs(args []string) (*options, string, command, error) {
 	}
 	opts := &options{}
 	p := flags.NewParser(opts, flags.PassDoubleDash|flags.HelpFlag)
-	if _, err := p.ParseArgs(args); err != nil {
+	rest, err := p.ParseArgs(args)
+	if err != nil {
 		return nil, "", nil, err
+	}
+	if len(rest) > 0 {
+		return nil, "", nil, unexpectedArgs(p.Active, rest)
 	}
 	commands := map[string]command{
 		"validate": &opts.Validate,
@@ -114,6 +118,16 @@ func parseArgs(args []string) (*options, string, command, error) {
 		return nil, "", nil, fmt.Errorf("unknown command %q", p.Active.Name)
 	}
 	return opts, p.Active.Name, cmd, nil
+}
+
+// unexpectedArgs reports words that are not options, commands take none. For a command with
+// --cert the word is most likely a certificate name.
+func unexpectedArgs(cmd *flags.Command, args []string) error {
+	hint := ""
+	if cmd.FindOptionByLongName("cert") != nil {
+		hint = fmt.Sprintf(", for one certificate use: %s --cert %s", cmd.Name, args[0])
+	}
+	return fmt.Errorf("unexpected arguments of %s: %s%s", cmd.Name, strings.Join(args, " "), hint)
 }
 
 // setupLog configures lgr and lego's logger. With a log file both write to stdout and to the

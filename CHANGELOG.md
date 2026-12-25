@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
+### Added
+- `check --cert <name>` (repeatable) probes only the given certificates, as `run --cert` does. Unlike `run --dry-run` it
+  doesn't need the storage, so it works while the daemon runs and as any user who can read the config.
+- `validate` warns when `acme.email` is still on a domain like `example.com`: the ca refuses it, and only at the first
+  issue.
+- A warning when a server has an older certificate than the stored one while the threshold is not reached yet: someone may
+  have put the old one back. As before, the stored certificate is deployed again at the threshold.
+
+### Fixed
+- A target is tried once per cycle. A pending deploy was followed by a second one to the same host when the probe still
+  saw the old certificate: right after a reload, or after a failure. It doubled the errors in the log and left an extra
+  `redeployed` in the history.
+- `verify: true` probes up to 5 times, 2 seconds apart, instead of once right after the deploy: a service that takes a
+  moment to reload (nginx with a big config) made a successful renewal look failed.
+- Extra words after a command are an error: `check example.com` silently checked every certificate, now it says to use
+  `--cert`.
+
 ## [0.4.0] - 2026-12-25
 
 ### Added
@@ -145,7 +164,8 @@ dns-01 when the threshold is reached, and proberotator delivers it to the server
 - **Tests** against real software in containers: openssh-server, pebble with challtestsrv, k3s, java keytool, haproxy;
   `make e2e-k8s` runs the agent pod in k3s against a daemon on the host.
 
-[Unreleased]: https://github.com/sanekmihailow/probeRotator/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/sanekmihailow/probeRotator/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/sanekmihailow/probeRotator/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/sanekmihailow/probeRotator/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/sanekmihailow/probeRotator/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/sanekmihailow/probeRotator/compare/v0.1.0...v0.2.0

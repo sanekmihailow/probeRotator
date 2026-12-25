@@ -140,6 +140,13 @@ the binary takes its version from the tag (`git describe` in the Makefile, `-X m
 `SHA256SUMS`, notes from the version's
 CHANGELOG section (`.github/scripts/release-notes.sh`), so the CHANGELOG section must exist before tagging.
 
+Order of a release, so that one PR is enough:
+
+1. while the work goes on, entries stay under `[Unreleased]` and the PR is named after the change, without `Release`;
+2. when the user says to merge and release, the last commit of the same branch moves them into `[X.Y.Z]` with the date of
+   the merge, and the PR is renamed to `Release vX.Y.Z: ...`; for a merge without a release skip this step;
+3. after the merge the tag goes on `main`: never before it, the release workflow refuses a tag that is not on `main`.
+
 ## Build, lint and test
 
 ```bash
