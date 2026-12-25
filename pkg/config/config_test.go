@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -199,4 +200,76 @@ func TestConfig_ProbeTargetResolve(t *testing.T) {
 	c.Certificates[0].ProbeTargets = []string{"example.com:443:10.0.0.5"}
 	c.Probe.Source, c.Probe.Prometheus.URL = SourcePrometheus, "http://prometheus:9090"
 	require.ErrorContains(t, c.Validate(), "an ip address needs probe.source blackbox")
+}
+
+func TestLoad_Templates(t *testing.T) {
+	const conf = `
+templates:
+  nginx: &nginx {test_cmd: "sudo -n /usr/sbin/nginx -t", reload_cmd: "sudo -n /usr/bin/systemctl reload nginx"%s}
+probe:
+  blackbox: {url: "http://127.0.0.1:9115"}
+acme: {email: admin@example.com}
+dns: {default_provider: selectelv2}
+certificates:
+  - name: example
+    domains: [example.com]
+    probe_targets: ["example.com:443"]
+    targets:
+      - transport: agent
+        agent_id: web2
+        token_env: AGENT_TOKEN
+        integration: nginx
+        nginx:
+          <<: *nginx
+          cert_path: /a.crt
+          key_path: /a.key
+          key_mode: 0640
+          reload_cmd: nginx -s reload
+`
+	file := filepath.Join(t.TempDir(), "config.yml")
+	require.NoError(t, os.WriteFile(file, fmt.Appendf(nil, conf, ""), 0o600))
+	c, err := Load(file)
+	require.NoError(t, err)
+	assert.Equal(t, &integration.FileOptions{CertPath: "/a.crt", KeyPath: "/a.key", KeyMode: "0640", TestCmd: "sudo -n /usr/sbin/nginx -t",
+		ReloadCmd: "nginx -s reload"}, c.Certificates[0].Targets[0].Nginx, "own keys win over the template")
+
+	require.NoError(t, os.WriteFile(file, fmt.Appendf(nil, conf, ", relod_cmd: x"), 0o600))
+	_, err = Load(file)
+	require.ErrorContains(t, err, "relod_cmd", "a typo in a template is found where it is used")
+}
+
+func TestLoad_AgentTargetIntegration(t *testing.T) {
+	keystore := func(certAlias string) integration.Config {
+		return integration.Config{Type: "tomcat", Tomcat: &integration.TomcatOptions{KeystorePath: "/k.jks", KeystoreType: "jks",
+			KeystorePasswordEnv: "PASSWORD_OF_THE_AGENT_HOST", KeystoreAlias: certAlias}}
+	}
+	tbl := []struct {
+		name          string
+		first, second integration.Config
+		wantErr       string
+	}{
+		{name: "described on the agent"},
+		{name: "keystore password is on the agent", first: keystore("a"), second: keystore("b")},
+		{name: "same alias on one agent", first: keystore("a"), second: keystore("a"), wantErr: `use the same alias "a"`},
+		{name: "in cluster", first: integration.Config{Type: "kubernetes",
+			Kubernetes: &integration.KubernetesOptions{Secret: "s", InCluster: true}}},
+		{name: "invalid", first: integration.Config{Type: "nginx", Nginx: &integration.FileOptions{CertPath: "a.crt"}},
+			wantErr: "must be absolute paths"},
+		{name: "options without integration", first: integration.Config{Nginx: &integration.FileOptions{CertPath: "/a.crt"}},
+			wantErr: "integration is not set"},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := Load("testdata/config.yml")
+			require.NoError(t, err)
+			for i, conf := range []integration.Config{tt.first, tt.second} {
+				c.Certificates[i].Targets = []Target{{Transport: TransportAgent, AgentID: "web2", TokenEnv: "T", Config: conf}}
+			}
+			if tt.wantErr != "" {
+				require.ErrorContains(t, c.Validate(), tt.wantErr)
+				return
+			}
+			require.NoError(t, c.Validate())
+		})
+	}
 }
