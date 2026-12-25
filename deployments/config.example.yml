@@ -57,7 +57,7 @@ certificates:
           owner: root:root
           # cert_mode: "0644"      # cert_path and chain_path
           # key_mode: "0600"       # key_path; "0640" with owner root:ssl-cert lets a group read the key
-          sudo: true               # deploy user needs passwordless sudo for install, cp, mv, nginx -t, systemctl
+          sudo: true               # every command runs as "sudo -n sh -c ...": passwordless sudo for all commands
           # test_cmd: nginx -t
           # reload_cmd: systemctl reload nginx
       - transport: agent           # the agent on web2 pulls the certificate from the daemon

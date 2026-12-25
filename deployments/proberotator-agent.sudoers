@@ -1,0 +1,8 @@
+# what the agent may run as root, and nothing else: /etc/sudoers.d/proberotator-agent (0440 root:root)
+# check before installing: visudo -cf proberotator-agent.sudoers
+#
+# the commands must match test_cmd and reload_cmd of the target exactly, with full paths and
+# arguments. don't use "*" here: it also matches spaces and "..", which gives root back.
+proberotator ALL=(root) NOPASSWD: /usr/sbin/nginx -t, /usr/bin/systemctl reload nginx
+# proberotator ALL=(root) NOPASSWD: /usr/sbin/haproxy -c -f /etc/haproxy/haproxy.cfg, /usr/bin/systemctl reload haproxy
+# proberotator ALL=(root) NOPASSWD: /usr/bin/systemctl restart tomcat
