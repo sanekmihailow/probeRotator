@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
 ### Added
 - `probe_targets` accept `host:port:ip`, as in `curl --resolve`: the probe connects to the ip and asks for the certificate
   of the host. For servers behind a CDN, where the public name shows the certificate of the CDN and not the one on the
@@ -121,6 +123,7 @@ dns-01 when the threshold is reached, and proberotator delivers it to the server
 - **Tests** against real software in containers: openssh-server, pebble with challtestsrv, k3s, java keytool, haproxy;
   `make e2e-k8s` runs the agent pod in k3s against a daemon on the host.
 
-[Unreleased]: https://github.com/sanekmihailow/probeRotator/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/sanekmihailow/probeRotator/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/sanekmihailow/probeRotator/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/sanekmihailow/probeRotator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/sanekmihailow/probeRotator/releases/tag/v0.1.0
