@@ -171,7 +171,7 @@ certificates:
 | `transport` | Кто подключается | Обязательно в цели | `integration` и её настройки |
 |-------------|------------------|--------------------|------------------------------|
 | `ssh` (по умолчанию) | proberotator к серверу | `host`, `user`, `integration` | в самой цели |
-| `agent` | агент к daemon, нужен `proberotator daemon` | `agent_id`, `token_env` (имя переменной с токеном агента) | в `agent.yml` на сервере |
+| `agent` | агент к daemon, нужен `proberotator daemon` | `agent_id`, `token_env` (имя переменной с токеном агента) | в `agent.yml` на сервере или в самой цели, см. [ниже](#цели-агента-на-стороне-rotator) |
 
 ```yaml
 targets:
@@ -190,6 +190,59 @@ targets:
   не делает; неудачную перезагрузку повторяет в следующем цикле.
 - **agent**: агент на сервере опрашивает API daemon с Bearer-токеном и ставит сертификат так же, локально. Без TLS
   daemon не отдаёт ключи агентам, если не включить `PROBEROTATOR_ALLOW_PLAIN_HTTP`.
+
+### Агент без root
+
+Агенту root не нужен: он работает от своего пользователя без shell, которому принадлежит папка с сертификатами, а через
+sudo разрешены только проверка и перезагрузка службы. Примеры: [служба](deployments/proberotator-agent.service),
+[sudoers](deployments/proberotator-agent.sudoers), [agent.yml](deployments/agent.example.yml).
+
+```sh
+useradd --system --no-create-home --shell /usr/sbin/nologin proberotator
+install -d -o proberotator -g proberotator -m 0750 /etc/nginx/ssl
+visudo -cf proberotator-agent.sudoers && install -m 0440 proberotator-agent.sudoers /etc/sudoers.d/proberotator-agent
+```
+
+- Команды пишутся с `sudo -n` прямо в `test_cmd` и `reload_cmd` и должны совпадать с sudoers. `sudo: true` здесь не
+  подходит: он запускает всё через `sudo -n sh -c`, для этого пришлось бы разрешить любые команды.
+- nginx, apache и haproxy читают ключ от root, им хватает `0600`. Службам под своим пользователем (Tomcat, Caddy) нужны
+  общая группа и `key_mode: "0640"`.
+- Если раньше агент работал от root, передайте новому пользователю уже установленные файлы (`chown`).
+- Пользователю для **ssh**, в отличие от агента, нужен настоящий shell, например `/bin/sh`.
+
+### Цели агента на стороне rotator
+
+Чтобы не описывать пути и команды на каждой машине, опишите их у цели `transport: agent` в `config.yml`, а агента
+запустите с `PROBEROTATOR_AGENT_REMOTE=true` (`--remote`). Файл `agent.yml` тогда не обязателен. Повторы удобно вынести
+в `templates` и подставлять якорями YAML:
+
+```yaml
+templates:                         # заготовки, сами по себе ничего не делают
+  nginx: &nginx
+    test_cmd: sudo -n /usr/sbin/nginx -t
+    reload_cmd: sudo -n /usr/bin/systemctl reload nginx
+certificates:
+  - name: example
+    targets:
+      - transport: agent
+        agent_id: web2
+        token_env: PROBEROTATOR_AGENT_WEB2_TOKEN
+        integration: nginx
+        nginx:
+          <<: *nginx
+          cert_path: /etc/nginx/ssl/example.com.crt
+          key_path: /etc/nginx/ssl/example.com.key
+```
+
+- Работают все интеграции. Пароль хранилища Tomcat остаётся на машине: переменную из `keystore_password_env` задают агенту.
+- Агент перечитывает цели при каждом опросе, а daemon читает `config.yml` при запуске: после правки перезапустите его.
+- `agent.yml` главнее, по каждому параметру отдельно. В логе агента видно, что заменено:
+  `example: nginx cert_path /etc/ssl/a.crt is taken from agent.yml, /etc/nginx/ssl/a.crt from the server is not applied`.
+  Если в `agent.yml` у сертификата другая `integration`, действует запись из него.
+- Когда цель убирают из `config.yml`, установленные файлы остаются на месте.
+
+**Безопасность.** Кто управляет rotator, может выполнить на машинах с `--remote` любую команду от пользователя агента.
+Поэтому такой агент не запускается от root и не работает по HTTP, а его права ограничивают sudoers и владелец папок.
 
 ## Интеграции
 
@@ -315,7 +368,8 @@ rm /tmp/tls.key /tmp/tls.crt
 ```
 
 Затем добавьте сертификат в `agent.yml` из ConfigMap (`namespace: shop`, `secret: shop-example-com-tls`), а на
-rotator — цель `transport: agent` с `agent_id` и `token_env` этого агента.
+rotator — цель `transport: agent` с `agent_id` и `token_env` этого агента. С `PROBEROTATOR_AGENT_REMOTE` всё это
+описывается в самой цели, но Role и RoleBinding в кластере нужны всё равно.
 
 ## История
 

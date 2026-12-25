@@ -1,4 +1,6 @@
 # proberotator agent config: /etc/proberotator/agent.yml on a target host
+# with PROBEROTATOR_AGENT_REMOTE=true everything is described on the rotator and this file is
+# optional: what is set here wins over the rotator, option by option, and is logged
 certificates:
   - name: example                  # certificates[].name on the rotator
     integration: nginx
