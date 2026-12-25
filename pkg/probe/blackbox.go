@@ -35,20 +35,27 @@ type Blackbox struct {
 
 // NotAfter returns the earliest expiry of the certificate chain served at target.
 // A failed probe (probe_success 0) still counts when it reports the expiry, e.g. an http
-// 503 from a server with a fine certificate.
+// 503 from a server with a fine certificate. For a "host:port:ip" target see ParseTarget.
 func (b *Blackbox) NotAfter(ctx context.Context, target string) (time.Time, error) {
 	timeout := b.Timeout
 	if timeout <= 0 {
 		timeout = defaultTimeout
 	}
-	q := url.Values{"module": {b.Module}, "target": {target}}
+	parsed, err := ParseTarget(target)
+	if err != nil {
+		return time.Time{}, err
+	}
+	q := url.Values{"module": {b.Module}, "target": {parsed.Address}}
+	if parsed.Hostname != "" {
+		q.Set("hostname", parsed.Hostname) // sni for tcp modules, blackbox_exporter 0.24+
+	}
 	probeURL := strings.TrimRight(b.URL, "/") + "/probe?" + q.Encode()
 	// blackbox derives the probe timeout from this header, prometheus sends it on scrapes
 	header := http.Header{"X-Prometheus-Scrape-Timeout-Seconds": {strconv.FormatFloat(timeout.Seconds(), 'f', -1, 64)}}
 	client := httpClient(b.Client, timeout+5*time.Second)
 
 	var notAfter time.Time
-	err := b.Retry.do(ctx, func() error {
+	err = b.Retry.do(ctx, func() error {
 		body, err := get(ctx, client, probeURL, header)
 		if err != nil {
 			return fmt.Errorf("failed to probe %s via blackbox: %w", target, err)
@@ -62,6 +69,10 @@ func (b *Blackbox) NotAfter(ctx context.Context, target string) (time.Time, erro
 		}
 		log.Printf("[DEBUG] blackbox %s module %s: %s=%v %s=%v", target, b.Module, metricSuccess, metrics[metricSuccess],
 			metricExpiry, expiry)
+		if names := foreignNames(body, parsed.Hostname); parsed.Hostname != "" && names != "" {
+			log.Printf("[WARN] %s: the server answered with a certificate for %s, not for %s: check the address, the server "+
+				"config, and that blackbox_exporter is 0.24 or newer", target, names, parsed.Hostname)
+		}
 		notAfter, err = unixTime(expiry)
 		return err
 	})

@@ -89,6 +89,25 @@ curl 'http://127.0.0.1:9115/probe?module=tls_expiry&target=example.com:443' | gr
 Для `prometheus` метка `instance` должна совпадать с адресом из `probe_targets`, иначе задайте свой
 `probe.prometheus.query`.
 
+### Серверы за CDN
+
+Если домен закрыт CDN, проба по имени увидит сертификат CDN, а не тот, что стоит на вашем сервере. Допишите к адресу IP
+сервера, как в `curl --resolve`: proberotator подключится к этому IP, но запросит сертификат для указанного имени (SNI).
+
+```yaml
+probe_targets: ["example.com:443:10.0.0.5", "example.com:443:10.0.0.6"]   # имя:порт:ip, каждый сервер отдельно
+```
+
+Адрес без IP (`example.com:443`) в этом случае не указывайте: он проверяет CDN. Нужны `probe.source: blackbox`, модуль
+`tls_expiry` и blackbox_exporter 0.24 или новее: старые версии не передают имя, и сервер может ответить другим
+сертификатом. Если имя в сертификате не совпало, proberotator пишет предупреждение в лог. То же самое вручную:
+
+```sh
+curl 'http://127.0.0.1:9115/probe?module=tls_expiry&target=10.0.0.5:443&hostname=example.com' | grep earliest_cert_expiry
+```
+
+### Домены на кириллице
+
 Домены на кириллице (`президент.рф`) в `domains` и `probe_targets` можно писать как есть: proberotator при загрузке
 конфига переводит их в punycode (`xn--d1abbgf6aiiy.xn--p1ai`), и blackbox_exporter и lego получают уже его. Сам
 blackbox_exporter кириллицу не понимает, поэтому в ручных запросах к `/probe` и в настройках Prometheus нужен punycode.
@@ -186,6 +205,26 @@ targets:
 | `kubernetes` | Secret `kubernetes.io/tls`, по желанию `rollout restart`: через `kubectl` на хосте или `in_cluster: true` для агента в поде |
 
 `test_cmd` и `reload_cmd` заменяют команды по умолчанию, `-` отключает команду.
+
+Владелец и права установленных файлов задаются в настройках интеграции (кроме `kubernetes`):
+
+| Параметр | К чему применяется | По умолчанию |
+|----------|--------------------|--------------|
+| `owner` | все установленные файлы, `user` или `user:group` | кто устанавливает, с `sudo` это root |
+| `cert_mode` | `cert_path`, `chain_path` | `0644` |
+| `key_mode` | `key_path`, `keystore_path` у tomcat, `pem_path` у haproxy (ключ лежит в этом же файле) | `0600` |
+
+```yaml
+nginx:
+  cert_path: /etc/ssl/certs/example.com.crt
+  key_path: /etc/ssl/private/example.com.key
+  owner: root:ssl-cert
+  key_mode: "0640"                 # ключ читают службы из группы ssl-cert
+  sudo: true
+```
+
+Права можно задать любые, восьмеричным числом; если они открывают ключ всем пользователям сервера, proberotator пишет
+предупреждение в лог. Новые владелец и права применяются при установке следующего сертификата: уже стоящие файлы не меняются.
 
 Хранилище ключей для Tomcat записывает сам proberotator, JDK и keytool на сервере не нужны; пароль берётся из
 переменной, имя которой указано в `keystore_password_env`:

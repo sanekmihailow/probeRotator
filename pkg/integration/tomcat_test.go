@@ -128,13 +128,18 @@ func TestTomcat_DeployKeystore(t *testing.T) {
 func TestTomcat_DeployPEMAndKeystore(t *testing.T) {
 	t.Setenv("TOMCAT_KS_PASS", "s3cret")
 	dir := t.TempDir()
-	f, err := NewTomcat(TomcatOptions{FileOptions: FileOptions{CertPath: dir + "/a.crt", KeyPath: dir + "/a.key", ReloadCmd: "-"},
+	f, err := NewTomcat(TomcatOptions{FileOptions: FileOptions{CertPath: dir + "/a.crt", KeyPath: dir + "/a.key", KeyMode: "0640",
+		ReloadCmd: "-"},
 		KeystorePath: dir + "/a.jks", KeystoreType: "jks", KeystorePasswordEnv: "TOMCAT_KS_PASS"})
 	require.NoError(t, err)
 	b := chainBundle(t, true)
 	_, err = f.Deploy(t.Context(), executor.Local{}, b)
 	require.NoError(t, err)
 	assertFile(t, dir+"/a.crt", b.Cert, 0o644)
+	assertFile(t, dir+"/a.key", b.Key, 0o640)
+	st, err := os.Stat(dir + "/a.jks")
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o640), st.Mode().Perm(), "key_mode applies to the keystore")
 
 	require.NoError(t, os.Remove(dir+"/a.jks"))
 	changed, err := f.Deploy(t.Context(), executor.Local{}, b)
@@ -164,6 +169,10 @@ func TestNewTomcat(t *testing.T) {
 		{name: "nothing", opts: TomcatOptions{}, wantErr: "set cert_path and key_path, keystore_path or both"},
 		{name: "chain without pem", opts: TomcatOptions{KeystorePath: "/k.p12", KeystorePasswordEnv: "TOMCAT_KS_PASS",
 			FileOptions: FileOptions{ChainPath: "/c.pem"}}, wantErr: "chain_path needs cert_path"},
+		{name: "cert mode without pem", opts: TomcatOptions{KeystorePath: "/k.p12", KeystorePasswordEnv: "TOMCAT_KS_PASS",
+			FileOptions: FileOptions{CertMode: "0644"}}, wantErr: "cert_mode needs cert_path"},
+		{name: "bad key mode", opts: TomcatOptions{FileOptions: FileOptions{CertPath: "/a.crt", KeyPath: "/a.key", KeyMode: "rw"}},
+			wantErr: `tomcat: key_mode "rw"`},
 		{name: "relative keystore", opts: TomcatOptions{KeystorePath: "k.p12", KeystorePasswordEnv: "TOMCAT_KS_PASS"},
 			wantErr: "keystore_path must be an absolute path"},
 		{name: "keystore over the cert", opts: TomcatOptions{FileOptions: pemOpts, KeystorePath: "/a.crt",

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
+	"strconv"
 	"strings"
 
 	log "github.com/go-pkgz/lgr"
@@ -20,6 +22,8 @@ type FileOptions struct {
 	KeyPath   string `yaml:"key_path"`   // private key pem
 	ChainPath string `yaml:"chain_path"` // intermediates only, optional, e.g. SSLCertificateChainFile of apache < 2.4.8
 	Owner     string `yaml:"owner"`      // "user" or "user:group" for installed files, optional
+	CertMode  string `yaml:"cert_mode"`  // octal mode of cert_path and chain_path, 0644 by default
+	KeyMode   string `yaml:"key_mode"`   // octal mode of every file with the private key, 0600 by default
 	Sudo      bool   `yaml:"sudo"`       // wrap privileged commands into "sudo -n"
 	TestCmd   string `yaml:"test_cmd"`   // config check before reload, the integration's default when empty, "-" skips it
 	ReloadCmd string `yaml:"reload_cmd"` // reload or restart, the integration's default when empty, "-" skips it
@@ -49,6 +53,14 @@ var filePresets = map[string]fileDefaults{
 // skipCmd in test_cmd or reload_cmd turns the default command off.
 const skipCmd = "-"
 
+// default modes of installed files
+const (
+	defaultCertMode = "0644"
+	defaultKeyMode  = "0600"
+)
+
+var modeRe = regexp.MustCompile(`^[0-7]{3,4}$`)
+
 // Files installs pem files, and for tomcat optionally a java keystore, for a service.
 type Files struct {
 	kind         string
@@ -67,6 +79,9 @@ func newFiles(kind string, opts FileOptions) (*Files, error) {
 	if err := checkPEMPaths(kind, opts); err != nil {
 		return nil, err
 	}
+	if err := opts.setModes(kind); err != nil {
+		return nil, err
+	}
 	opts.TestCmd = withDefault(opts.TestCmd, def.test)
 	opts.ReloadCmd = withDefault(opts.ReloadCmd, def.reload)
 	return &Files{kind: kind, opts: opts}, nil
@@ -83,6 +98,29 @@ func checkPEMPaths(kind string, opts FileOptions) error {
 		return fmt.Errorf("%s: cert_path, key_path and chain_path must differ", kind)
 	}
 	return nil
+}
+
+// setModes fills the default file modes and checks the configured ones.
+func (o *FileOptions) setModes(kind string) error {
+	if o.CertMode == "" {
+		o.CertMode = defaultCertMode
+	}
+	if o.KeyMode == "" {
+		o.KeyMode = defaultKeyMode
+	}
+	if !modeRe.MatchString(o.CertMode) {
+		return fmt.Errorf("%s: cert_mode %q is not an octal file mode like 0644", kind, o.CertMode)
+	}
+	if !modeRe.MatchString(o.KeyMode) {
+		return fmt.Errorf("%s: key_mode %q is not an octal file mode like 0640", kind, o.KeyMode)
+	}
+	return nil
+}
+
+// keyIsPublic reports whether key_mode gives users other than the owner and the group any access.
+func (o *FileOptions) keyIsPublic() bool {
+	mode, err := strconv.ParseUint(o.KeyMode, 8, 32)
+	return err == nil && mode&0o007 != 0
 }
 
 // NewNginx makes the nginx integration.
@@ -148,17 +186,20 @@ func (f *Files) Deploy(ctx context.Context, ex Executor, b bundle.Bundle) (bool,
 	var files []installFile
 	if f.opts.CertPath != "" {
 		files = append(files,
-			installFile{dst: f.opts.CertPath, staged: tmp + "/cert.pem", data: b.Cert, mode: "0644"},
-			installFile{dst: f.opts.KeyPath, staged: tmp + "/key.pem", data: b.Key, mode: "0600"})
+			installFile{dst: f.opts.CertPath, staged: tmp + "/cert.pem", data: b.Cert, mode: f.opts.CertMode},
+			installFile{dst: f.opts.KeyPath, staged: tmp + "/key.pem", data: b.Key, mode: f.opts.KeyMode})
 	}
 	if f.opts.ChainPath != "" {
-		files = append(files, installFile{dst: f.opts.ChainPath, staged: tmp + "/chain.pem", data: b.Issuer, mode: "0644"})
+		files = append(files, installFile{dst: f.opts.ChainPath, staged: tmp + "/chain.pem", data: b.Issuer, mode: f.opts.CertMode})
 	}
 	if f.keystore != nil {
-		files = append(files, installFile{dst: f.keystorePath, staged: tmp + "/keystore", data: keystoreData, mode: "0600"})
+		files = append(files, installFile{dst: f.keystorePath, staged: tmp + "/keystore", data: keystoreData, mode: f.opts.KeyMode})
 	}
 	if f.combinedPath != "" {
-		files = append(files, installFile{dst: f.combinedPath, staged: tmp + "/combined.pem", data: combinedPEM(b), mode: "0600"})
+		files = append(files, installFile{dst: f.combinedPath, staged: tmp + "/combined.pem", data: combinedPEM(b), mode: f.opts.KeyMode})
+	}
+	if f.opts.keyIsPublic() {
+		log.Printf("[WARN] %s: key_mode %s lets every user on the host access the private key", f.kind, f.opts.KeyMode)
 	}
 	if err := f.stage(ctx, ex, files); err != nil {
 		return false, err

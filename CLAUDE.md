@@ -35,7 +35,8 @@ pkg/integration/       Interface{Deploy}; Executor consumer interface + mocks/; 
                        service (filePresets); tomcat.go + keystore.go: pem and/or pkcs12 / pkcs12-legacy / jks built
                        in go (go-pkcs12, keystore-go); kubernetes.go: secret via kubectl, server-side apply;
                        kubernetes_api.go: in_cluster for an agent pod, plain https to the api with the service account
-pkg/probe/             Blackbox (/probe, text format) and Prometheus (/api/v1/query); retries via repeater, ErrNoExpiry is final
+pkg/probe/             Blackbox (/probe, text format) and Prometheus (/api/v1/query); retries via repeater, ErrNoExpiry is final;
+                       target.go: "host:port:ip" targets (curl --resolve), blackbox gets ip:port and `hostname` (sni, 0.24+)
 pkg/store/             <dir>/certs/<name>/{fullchain,chain,key}.pem + meta.json (written last, holds fingerprint and pending targets), flock
 pkg/acme/              CLI (runs `lego run ...`, reads <path>/certificates/<name>.{crt,key,issuer.crt}, checks version and
                        providers via `lego dnshelp`) and Lib (lego compiled in, explicit provider list); both are rotator.Issuer
@@ -81,7 +82,7 @@ CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary,
 - the daemon refuses to serve private keys to agents over plain http unless `--allow-plain-http`; agent tokens come
   from env vars named in `token_env`, compared in constant time; an unknown certificate answers 401 like a bad token
 - file integrations deploy idempotently by leaf fingerprint: stage in a temp dir as the ssh user, `install` to `*.new` with final
-  owner/mode (key 0600), back up to `*.bak`, swap, `nginx -t`, roll back on failure, reload on success;
+  owner/mode (`cert_mode` 0644, `key_mode` 0600 by default; `key_mode` covers every file with the key: keystore, haproxy pem), back up to `*.bak`, swap, `nginx -t`, roll back on failure, reload on success;
   `.<file>.reload-pending` is created before the swap and removed after the reload, while it exists an unchanged certificate
   gets the config test and the reload again (dot file: haproxy loads any other file of a crt dir)
 - lego-lib registers dns providers explicitly in `pkg/acme/providers.go` (cloudflare, selectel, selectelv2, exec): lego's

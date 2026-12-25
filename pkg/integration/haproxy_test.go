@@ -68,6 +68,19 @@ func TestHAProxy_Deploy(t *testing.T) {
 	assert.Equal(t, data, after, "previous file restored")
 }
 
+func TestHAProxy_KeyMode(t *testing.T) {
+	pemPath := filepath.Join(t.TempDir(), "site.pem")
+	h, err := NewHAProxy(HAProxyOptions{PemPath: pemPath, KeyMode: "0640", TestCmd: "-", ReloadCmd: "-"})
+	require.NoError(t, err)
+	b := chainBundle(t, false)
+	_, err = h.Deploy(t.Context(), executor.Local{}, b)
+	require.NoError(t, err)
+	assertFile(t, pemPath, combinedPEM(b), 0o640)
+
+	_, err = NewHAProxy(HAProxyOptions{PemPath: pemPath, KeyMode: "rw"})
+	require.ErrorContains(t, err, `haproxy: key_mode "rw"`)
+}
+
 func TestCombinedPEM_NoTrailingNewline(t *testing.T) {
 	b := bundle.Bundle{Cert: []byte("CERT"), Key: []byte("KEY\n")}
 	assert.Equal(t, "CERT\nKEY\n", string(combinedPEM(b)))

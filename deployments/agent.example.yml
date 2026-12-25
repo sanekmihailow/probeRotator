@@ -6,3 +6,4 @@ certificates:
       cert_path: /etc/nginx/ssl/example.com.crt
       key_path: /etc/nginx/ssl/example.com.key
       owner: root:root
+      # key_mode: "0640"           # 0600 by default; cert_mode is 0644

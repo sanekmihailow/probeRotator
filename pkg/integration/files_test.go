@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	log "github.com/go-pkgz/lgr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -176,7 +178,7 @@ func TestFiles_DeployWithSudoAndOwner(t *testing.T) {
 		WriteFileFunc: func(context.Context, string, []byte, os.FileMode) error { return nil },
 	}
 	n, err := NewNginx(FileOptions{CertPath: "/etc/nginx/ssl/a.crt", KeyPath: "/etc/nginx/ssl/a.key",
-		Owner: "root:www-data", Sudo: true})
+		Owner: "root:www-data", CertMode: "0444", KeyMode: "0640", Sudo: true})
 	require.NoError(t, err)
 
 	changed, err := n.Deploy(t.Context(), ex, testBundle(t))
@@ -190,8 +192,8 @@ func TestFiles_DeployWithSudoAndOwner(t *testing.T) {
 	assert.Equal(t, []string{
 		"sudo -n sh -c 'cat /etc/nginx/ssl/a.crt'",
 		"mktemp -d /tmp/proberotator.XXXXXX",
-		"sudo -n sh -c 'install -D -m 0644 -o root -g www-data /tmp/proberotator.abc/cert.pem /etc/nginx/ssl/a.crt.new'",
-		"sudo -n sh -c 'install -D -m 0600 -o root -g www-data /tmp/proberotator.abc/key.pem /etc/nginx/ssl/a.key.new'",
+		"sudo -n sh -c 'install -D -m 0444 -o root -g www-data /tmp/proberotator.abc/cert.pem /etc/nginx/ssl/a.crt.new'",
+		"sudo -n sh -c 'install -D -m 0640 -o root -g www-data /tmp/proberotator.abc/key.pem /etc/nginx/ssl/a.key.new'",
 		"sudo -n sh -c 'touch /etc/nginx/ssl/.a.crt.reload-pending'",
 		`sudo -n sh -c 'if [ -f /etc/nginx/ssl/a.crt ]; then cp -p /etc/nginx/ssl/a.crt /etc/nginx/ssl/a.crt.bak && echo backup; fi'`,
 		`sudo -n sh -c 'if [ -f /etc/nginx/ssl/a.key ]; then cp -p /etc/nginx/ssl/a.key /etc/nginx/ssl/a.key.bak && echo backup; fi'`,
@@ -246,6 +248,10 @@ func TestNewFiles_Errors(t *testing.T) {
 		{name: "relative chain path", opts: FileOptions{CertPath: "/a.crt", KeyPath: "/a.key", ChainPath: "c.pem"}, wantErr: "chain_path"},
 		{name: "same paths", opts: FileOptions{CertPath: "/a.pem", KeyPath: "/a.pem"}, wantErr: "must differ"},
 		{name: "chain is the cert", opts: FileOptions{CertPath: "/a.crt", KeyPath: "/a.key", ChainPath: "/a.crt"}, wantErr: "must differ"},
+		{name: "symbolic mode", opts: FileOptions{CertPath: "/a.crt", KeyPath: "/a.key", CertMode: "rw-r--r--"}, wantErr: `cert_mode "rw-r--r--"`},
+		{name: "not octal", opts: FileOptions{CertPath: "/a.crt", KeyPath: "/a.key", KeyMode: "0999"}, wantErr: `key_mode "0999"`},
+		{name: "short mode", opts: FileOptions{CertPath: "/a.crt", KeyPath: "/a.key", KeyMode: "64"}, wantErr: `key_mode "64"`},
+		{name: "long mode", opts: FileOptions{CertPath: "/a.crt", KeyPath: "/a.key", KeyMode: "06400"}, wantErr: `key_mode "06400"`},
 	}
 	for _, tt := range tbl {
 		t.Run(tt.name, func(t *testing.T) {
@@ -271,6 +277,36 @@ func TestFiles_DeployWithChainAndNoCommands(t *testing.T) {
 	assert.True(t, changed)
 	assertFile(t, dir+"/a.crt", b.Cert, 0o644)
 	assertFile(t, dir+"/chain.pem", issuer, 0o644)
+}
+
+func TestFiles_DeployModes(t *testing.T) {
+	tbl := []struct {
+		name, certMode, keyMode string
+		wantCert, wantKey       os.FileMode
+		wantWarn                bool
+	}{
+		{name: "defaults", wantCert: 0o644, wantKey: 0o600},
+		{name: "key for a group", certMode: "0640", keyMode: "640", wantCert: 0o640, wantKey: 0o640},
+		{name: "key for everyone", keyMode: "0644", wantCert: 0o644, wantKey: 0o644, wantWarn: true},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			log.Setup(log.Out(&logs), log.Err(&logs))
+			t.Cleanup(func() { log.Setup() })
+			dir := t.TempDir()
+			f, err := newFiles("traefik", FileOptions{CertPath: dir + "/a.crt", KeyPath: dir + "/a.key", ChainPath: dir + "/chain.pem",
+				CertMode: tt.certMode, KeyMode: tt.keyMode})
+			require.NoError(t, err)
+			b := chainBundle(t, true)
+			_, err = f.Deploy(t.Context(), executor.Local{}, b)
+			require.NoError(t, err)
+			assertFile(t, dir+"/a.crt", b.Cert, tt.wantCert)
+			assertFile(t, dir+"/chain.pem", b.Issuer, tt.wantCert)
+			assertFile(t, dir+"/a.key", b.Key, tt.wantKey)
+			assert.Equal(t, tt.wantWarn, strings.Contains(logs.String(), "lets every user on the host access the private key"))
+		})
+	}
 }
 
 func TestNewDocker(t *testing.T) {

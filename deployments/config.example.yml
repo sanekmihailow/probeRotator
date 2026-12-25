@@ -38,6 +38,8 @@ certificates:
     dns_account: cf-client         # overrides dns.default_provider and its credentials; or dns_provider: <code>
     renew_before_days: 14          # overrides PROBEROTATOR_RENEW_BEFORE_DAYS for this certificate
     probe_targets: ["example.com:443", "www.example.com:443"]   # host:port for the tls_expiry module
+    # behind a cdn: host:port:ip as in curl --resolve, one entry per server (blackbox_exporter 0.24+)
+    # probe_targets: ["example.com:443:10.0.0.5", "example.com:443:10.0.0.6"]
     verify: true                   # probe again after deploy
     targets:
       # transport: ssh (default) - proberotator connects to the host and installs the certificate
@@ -53,6 +55,8 @@ certificates:
           cert_path: /etc/nginx/ssl/example.com.crt   # full chain
           key_path: /etc/nginx/ssl/example.com.key
           owner: root:root
+          # cert_mode: "0644"      # cert_path and chain_path
+          # key_mode: "0600"       # key_path; "0640" with owner root:ssl-cert lets a group read the key
           sudo: true               # deploy user needs passwordless sudo for install, cp, mv, nginx -t, systemctl
           # test_cmd: nginx -t
           # reload_cmd: systemctl reload nginx
@@ -92,6 +96,7 @@ certificates:
 #        haproxy:
 #          pem_path: /etc/haproxy/certs/example.com.pem
 #          owner: haproxy:haproxy
+#          # key_mode: "0600"       # the file holds the private key, there is no cert_mode
 #          sudo: true
 #          # test_cmd: haproxy -c -f /etc/haproxy/haproxy.cfg
 #          # reload_cmd: systemctl reload haproxy
@@ -119,6 +124,7 @@ certificates:
 #          keystore_password_env: TOMCAT_KEYSTORE_PASSWORD   # the store password
 #          # keystore_alias: example  # the certificate name by default
 #          owner: tomcat:tomcat
+#          # key_mode: "0600"       # key_path and the keystore
 #          sudo: true
 #
 # caddy (reload: systemctl reload caddy) looks like nginx. test_cmd or reload_cmd "-" turns
