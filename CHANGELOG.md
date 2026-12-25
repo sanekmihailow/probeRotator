@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   doesn't need the storage, so it works while the daemon runs and as any user who can read the config.
 - `validate` warns when `acme.email` is still on a domain like `example.com`: the ca refuses it, and only at the first
   issue.
+- A warning when a server has an older certificate than the stored one while the threshold is not reached yet: someone may
+  have put the old one back. As before, the stored certificate is deployed again at the threshold.
 
 ### Fixed
 - A target is tried once per cycle. A pending deploy was followed by a second one to the same host when the probe still

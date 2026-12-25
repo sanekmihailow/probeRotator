@@ -136,6 +136,11 @@ func (r *Rotator) process(ctx context.Context, cert config.Certificate) Result {
 	}
 	res.Probed, res.DaysLeft = true, bundle.DaysLeft(notAfter, r.now())
 	if res.DaysLeft > res.Threshold && !r.Force {
+		if hasStored && stored.NotAfter.After(notAfter) && len(tried) == 0 {
+			log.Printf("[WARN] %s: the server has an older certificate than the stored one (until %s, stored until %s), it may have "+
+				"been put back by someone; the stored one is deployed again at %d days left", cert.Name,
+				notAfter.Format(time.DateOnly), stored.NotAfter.Format(time.DateOnly), res.Threshold)
+		}
 		log.Printf("[INFO] %s: %d days left, threshold %d, nothing to do", cert.Name, res.DaysLeft, res.Threshold)
 		return res
 	}

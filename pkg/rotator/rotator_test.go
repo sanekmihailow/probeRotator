@@ -1,11 +1,14 @@
 package rotator
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	log "github.com/go-pkgz/lgr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -252,6 +255,32 @@ func TestRotator_TargetIsTriedOncePerCycle(t *testing.T) {
 			assert.Equal(t, tt.wantPending, results[0].Failed)
 			assert.Equal(t, tt.wantAction, results[0].Action)
 			assert.Empty(t, e.issuer.IssueCalls())
+		})
+	}
+}
+
+func TestRotator_WarnsAboutOlderServedCert(t *testing.T) {
+	tbl := []struct {
+		name       string
+		storedDays int
+		wantWarn   bool
+	}{
+		{name: "older certificate is back", storedDays: 80, wantWarn: true},
+		{name: "stored certificate is served", storedDays: 40},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			log.Setup(log.Out(&logs), log.Err(&logs))
+			t.Cleanup(func() { log.Setup() })
+			e := newEnv(t, map[string]int{"example.com:443": 40, "www.example.com:443": 40}, nil, nil)
+			stored := testBundle(t, now.AddDate(0, 0, tt.storedDays))
+			e.stored, e.meta = &stored, store.Meta{Domains: stored.Domains, NotAfter: stored.NotAfter}
+
+			_, err := e.rotator(testCert(nil)).Run(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantWarn, strings.Contains(logs.String(), "the server has an older certificate than the stored one"))
+			assert.Empty(t, e.deployedTo(), "only a warning")
 		})
 	}
 }
