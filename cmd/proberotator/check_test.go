@@ -64,6 +64,21 @@ func TestCheckCmd(t *testing.T) {
 	}
 }
 
+func TestCheckCmd_Cert(t *testing.T) {
+	var buf bytes.Buffer
+	c := checkCmd{configOpts: configOpts{Config: "../../pkg/config/testdata/config.yml", RenewBeforeDays: 30}, Certs: []string{"other"},
+		out: &buf}
+	mock := &proberMock{NotAfterFunc: func(context.Context, string) (time.Time, error) { return time.Now().AddDate(0, 0, 60), nil }}
+	c.prober = mock
+	require.NoError(t, c.run(t.Context()))
+	require.Len(t, mock.NotAfterCalls(), 1, "other certificates are not probed")
+	assert.Equal(t, "https://other.com", mock.NotAfterCalls()[0].Target)
+	assert.NotContains(t, buf.String(), "https://example.com")
+
+	c.Certs = []string{"nope"}
+	require.ErrorContains(t, c.run(t.Context()), `certificate "nope" is not in the config`)
+}
+
 func TestNewProber(t *testing.T) {
 	bb := newProber(config.Probe{Source: config.SourceBlackbox, Blackbox: config.Blackbox{URL: "http://bb:9115", Module: "m"}})
 	assert.IsType(t, &probe.Blackbox{}, bb)

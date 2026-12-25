@@ -26,7 +26,7 @@ blackbox_exporter и lego (v5) ставятся на ту же ВМ, что и p
 
 ```sh
 proberotator validate   # конфиг, наличие lego v5 и учётных данных DNS-провайдеров
-proberotator check      # сколько дней осталось и что будет сделано: ok / renew
+proberotator check      # сколько дней осталось и что будет сделано: ok / renew; --cert name для одного сертификата
 proberotator run --dry-run
 ```
 
