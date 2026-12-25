@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   issue.
 
 ### Fixed
+- A target is tried once per cycle. A pending deploy was followed by a second one to the same host when the probe still
+  saw the old certificate: right after a reload, or after a failure. It doubled the errors in the log and left an extra
+  `redeployed` in the history.
 - Extra words after a command are an error: `check example.com` silently checked every certificate, now it says to use
   `--cert`.
 

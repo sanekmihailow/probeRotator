@@ -223,6 +223,39 @@ func TestRotator_StoredCertNewerThanServed(t *testing.T) {
 	}
 }
 
+func TestRotator_TargetIsTriedOncePerCycle(t *testing.T) {
+	tbl := []struct {
+		name        string
+		pending     []string
+		fail        map[string]bool
+		wantTried   []string
+		wantPending []string
+		wantAction  string
+	}{
+		{name: "all delivered, the probe is too early", pending: []string{"web1", "web2"}, wantTried: []string{"web1", "web2"},
+			wantAction: ActionNone},
+		{name: "all failed", pending: []string{"web1", "web2"}, fail: map[string]bool{"web1": true, "web2": true},
+			wantTried: []string{"web1", "web2"}, wantPending: []string{"web1", "web2"}, wantAction: ActionNone},
+		{name: "the other target is redeployed, the failure is kept", pending: []string{"web2"}, fail: map[string]bool{"web2": true},
+			wantTried: []string{"web2", "web1"}, wantPending: []string{"web2"}, wantAction: ActionRedeployed},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, map[string]int{"example.com:443": 3, "www.example.com:443": 3}, nil, tt.fail)
+			stored := testBundle(t, now.AddDate(0, 0, 80))
+			e.stored, e.meta = &stored, store.Meta{Domains: stored.Domains, NotAfter: stored.NotAfter, Pending: tt.pending}
+
+			results, err := e.rotator(testCert(nil)).Run(t.Context())
+			assert.Equal(t, len(tt.fail) > 0, err != nil)
+			assert.Equal(t, tt.wantTried, e.deployedTo())
+			assert.Equal(t, tt.wantPending, e.meta.Pending)
+			assert.Equal(t, tt.wantPending, results[0].Failed)
+			assert.Equal(t, tt.wantAction, results[0].Action)
+			assert.Empty(t, e.issuer.IssueCalls())
+		})
+	}
+}
+
 func TestRotator_StoredCertForOtherDomainsIsIgnored(t *testing.T) {
 	e := newEnv(t, map[string]int{"example.com:443": 3, "www.example.com:443": 3}, nil, nil)
 	old := testBundle(t, now.AddDate(0, 0, 80))
