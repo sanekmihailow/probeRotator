@@ -1,17 +1,27 @@
 # agent on a target host: pulls certificates from the daemon, installs them, reloads nginx
+#
+# it runs as its own user without a shell, which owns the certificate directory:
+#   useradd --system --no-create-home --shell /usr/sbin/nologin proberotator
+#   install -d -o proberotator -g proberotator -m 0750 /etc/nginx/ssl
+#   install -m 0440 proberotator-agent.sudoers /etc/sudoers.d/proberotator-agent
+# certificates installed by an agent that ran as root need the new owner too:
+#   chown proberotator:proberotator /etc/nginx/ssl/example.com.*
 [Unit]
 Description=proberotator agent
 After=network-online.target
 Wants=network-online.target
 
 [Service]
+# take paths and commands from the rotator, agent.yml becomes optional
+# Environment=PROBEROTATOR_AGENT_REMOTE=true
 Environment=PROBEROTATOR_AGENT_CONFIG=/etc/proberotator/agent.yml
 Environment=PROBEROTATOR_SERVER=https://rotator.example.com:8443
 Environment=PROBEROTATOR_AGENT_CA_CERT=/etc/proberotator/api-ca.crt
+# read by systemd as root, keep it 0600 root:root: it holds the agent token
 EnvironmentFile=/etc/proberotator/agent.env
 ExecStart=/usr/local/bin/proberotator agent
-# root to write into /etc/nginx/ssl and reload nginx
-User=root
+# don't set NoNewPrivileges: sudo stops working with it
+User=proberotator
 Restart=on-failure
 RestartSec=30
 

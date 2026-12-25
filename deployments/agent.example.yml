@@ -1,9 +1,14 @@
 # proberotator agent config: /etc/proberotator/agent.yml on a target host
+# with PROBEROTATOR_AGENT_REMOTE=true everything is described on the rotator and this file is
+# optional: what is set here wins over the rotator, option by option, and is logged
 certificates:
   - name: example                  # certificates[].name on the rotator
     integration: nginx
     nginx:
       cert_path: /etc/nginx/ssl/example.com.crt
       key_path: /etc/nginx/ssl/example.com.key
-      owner: root:root
       # key_mode: "0640"           # 0600 by default; cert_mode is 0644
+      # the agent runs without root and owns /etc/nginx/ssl, only these commands go through
+      # sudo: see proberotator-agent.service and proberotator-agent.sudoers
+      test_cmd: sudo -n /usr/sbin/nginx -t
+      reload_cmd: sudo -n /usr/bin/systemctl reload nginx

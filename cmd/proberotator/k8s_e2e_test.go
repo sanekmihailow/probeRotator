@@ -106,7 +106,12 @@ certificates:
   - name: example
     domains: [example.com]
     probe_targets: ["example.com:443"]
-    targets: [{transport: agent, agent_id: k8s, token_env: PROBEROTATOR_AGENT_K8S_TOKEN}]
+    targets:
+      - transport: agent
+        agent_id: k8s
+        token_env: PROBEROTATOR_AGENT_K8S_TOKEN
+        integration: kubernetes
+        kubernetes: {in_cluster: true, namespace: web, secret: example-com-tls}
 `), 0o600))
 
 	l, err := net.Listen("tcp", "0.0.0.0:0")
@@ -168,6 +173,16 @@ certificates:
 		t.Fatal(logs())
 	}
 	assert.Contains(t, logs(), "updated secret web/example-com-tls via the api")
+
+	// the same agent without agent.yml, the secret is described on the rotator
+	kube("kubectl -n proberotator set env deploy/proberotator-agent PROBEROTATOR_AGENT_REMOTE=true PROBEROTATOR_AGENT_CONFIG=/none.yml")
+	kube("kubectl -n proberotator rollout status deploy/proberotator-agent --timeout=60s")
+	third := storedBundle(t, 120)
+	require.NoError(t, st.Save(third, time.Now(), nil))
+	if !assert.Eventually(t, func() bool { return secretFP() == third.Fingerprint }, time.Minute, 2*time.Second,
+		"the pod must take the target from the rotator") {
+		t.Fatal(logs())
+	}
 	assert.Equal(t, "kubernetes.io/tls", kube("kubectl -n web get secret example-com-tls -o jsonpath={.type}"))
 }
 

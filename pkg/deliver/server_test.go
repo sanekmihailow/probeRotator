@@ -16,6 +16,7 @@ import (
 	"github.com/sanekmihailow/proberotator/pkg/config"
 	"github.com/sanekmihailow/proberotator/pkg/deliver/mocks"
 	"github.com/sanekmihailow/proberotator/pkg/history"
+	"github.com/sanekmihailow/proberotator/pkg/integration"
 	"github.com/sanekmihailow/proberotator/pkg/store"
 )
 
@@ -189,4 +190,56 @@ func TestServer_RecordsAgentFetches(t *testing.T) {
 	require.Len(t, events, 1, "only a download is recorded, not an unchanged answer")
 	assert.Equal(t, history.Event{Cert: "example", Action: history.ActionAgentFetched, Target: "agent:web3",
 		Fingerprint: b.Fingerprint, NotAfter: b.NotAfter}, events[0])
+}
+
+func TestServer_GetTargets(t *testing.T) {
+	t.Setenv("TOKEN_WEB2", "token-of-web2-agent")
+	t.Setenv("TOKEN_WEB3", "token-of-web3-agent")
+	t.Setenv("TOKEN_WEB4", "token-of-web4-agent")
+	certs := agentCerts()
+	certs[0].Targets[0].Config = integration.Config{Type: "nginx", Nginx: &integration.FileOptions{CertPath: "/web2.crt", KeyPath: "/web2.key",
+		ReloadCmd: "sudo -n /usr/bin/systemctl reload nginx"}}
+	certs[1].Targets[0].Config = integration.Config{Type: "haproxy", HAProxy: &integration.HAProxyOptions{PemPath: "/web4.pem"}}
+	s := Server{Certificates: certs, AllowPlainHTTP: true}
+	require.NoError(t, s.Init())
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+
+	tbl := []struct {
+		name, auth string
+		wantStatus int
+		wantCerts  []string
+	}{
+		{name: "only its own targets", auth: "Bearer token-of-web2-agent", wantStatus: 200, wantCerts: []string{"example"}},
+		{name: "another agent", auth: "Bearer token-of-web4-agent", wantStatus: 200, wantCerts: []string{"other"}},
+		{name: "nothing described on the server", auth: "Bearer token-of-web3-agent", wantStatus: 200},
+		{name: "unknown token", auth: "Bearer nope", wantStatus: 401},
+		{name: "empty token", auth: "Bearer ", wantStatus: 401},
+		{name: "not a bearer", auth: "token-of-web2-agent", wantStatus: 401},
+		{name: "no token", wantStatus: 401},
+	}
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+"/v1/targets", http.NoBody)
+			require.NoError(t, err)
+			req.Header.Set("Authorization", tt.auth)
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, tt.wantStatus, resp.StatusCode)
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			assert.NotContains(t, string(body), "token-of")
+			if tt.wantStatus != http.StatusOK {
+				return
+			}
+			targets, err := config.DecodeTargets(body)
+			require.NoError(t, err)
+			var got []string
+			for _, target := range targets {
+				got = append(got, target.Certificate)
+			}
+			assert.Equal(t, tt.wantCerts, got)
+		})
+	}
 }

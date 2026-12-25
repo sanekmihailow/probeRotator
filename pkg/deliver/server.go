@@ -41,6 +41,8 @@ type CertStore interface {
 //
 //	GET /v1/certs/{name}  bundle as json, "Authorization: Bearer <token>" of an agent target of
 //	                      the certificate, ETag is the fingerprint, If-None-Match answers 304
+//	GET /v1/targets       yaml, how to install the certificates: the targets described in the config
+//	                      for the agent with this token
 //	GET /metrics          prometheus text format
 //	GET /ping             liveness
 type Server struct {
@@ -54,7 +56,14 @@ type Server struct {
 	History        History // optional, records certificates fetched by agents
 	Version        string
 
-	agents map[string][]agentToken // certificate name -> agents allowed to fetch it
+	agents  map[string][]agentToken // certificate name -> agents allowed to fetch it
+	targets []agentTarget
+}
+
+// agentTarget is an agent target of the config and the token of its agent.
+type agentTarget struct {
+	agentToken
+	config.RemoteTarget
 }
 
 type agentToken struct {
@@ -65,7 +74,7 @@ type agentToken struct {
 // Init reads agent tokens from env and checks the tls setup. It fails when an agent target
 // has no token, or when agents would get private keys over plain http without opt-in.
 func (s *Server) Init() error {
-	s.agents = map[string][]agentToken{}
+	s.agents, s.targets = map[string][]agentToken{}, nil
 	var errs []error
 	for _, c := range s.Certificates {
 		for _, t := range c.Targets {
@@ -80,7 +89,10 @@ func (s *Server) Init() error {
 			if len(tok) < 16 {
 				log.Printf("[WARN] %s: token of agent %s is shorter than 16 characters", c.Name, t.AgentID)
 			}
-			s.agents[c.Name] = append(s.agents[c.Name], agentToken{id: t.AgentID, token: []byte(tok)})
+			agent := agentToken{id: t.AgentID, token: []byte(tok)}
+			s.agents[c.Name] = append(s.agents[c.Name], agent)
+			s.targets = append(s.targets, agentTarget{agentToken: agent,
+				RemoteTarget: config.RemoteTarget{Certificate: c.Name, Target: t.ID(), Config: t.Config}})
 		}
 	}
 	tlsOn := s.TLSCert != "" && s.TLSKey != ""
@@ -133,6 +145,7 @@ func (s *Server) Handler() http.Handler {
 	router.Use(rest.Recoverer(log.Default()), rest.RealIP, rest.Throttle(100), rest.SizeLimit(4096), rest.Ping,
 		rest.AppInfo("proberotator", "sanekmihailow", s.Version))
 	router.HandleFunc("GET /v1/certs/{name}", s.getCert)
+	router.HandleFunc("GET /v1/targets", s.getTargets)
 	router.HandleFunc("GET /metrics", s.getMetrics)
 	return router
 }
@@ -176,6 +189,40 @@ func (s *Server) getCert(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(b); err != nil {
 		log.Printf("[WARN] %s: failed to send to agent %s: %v", name, agent, err)
+	}
+}
+
+// getTargets sends the targets of the agent the token belongs to. Targets without an integration
+// are described on the agent and left out.
+func (s *Server) getTargets(w http.ResponseWriter, r *http.Request) {
+	tok, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	var agent string
+	var targets []config.RemoteTarget
+	for _, t := range s.targets {
+		if !bearer || tok == "" || subtle.ConstantTimeCompare(t.token, []byte(tok)) != 1 {
+			continue
+		}
+		agent = t.id
+		if t.Type != "" {
+			targets = append(targets, t.RemoteTarget)
+		}
+	}
+	if agent == "" {
+		log.Printf("[DEBUG] unauthorized request for targets from %s", r.RemoteAddr)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	data, err := config.EncodeTargets(targets)
+	if err != nil {
+		log.Printf("[ERROR] failed to send targets to agent %s: %v", agent, err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	log.Printf("[DEBUG] agent %s from %s got %d targets", agent, r.RemoteAddr, len(targets))
+	w.Header().Set("Content-Type", "application/yaml")
+	w.Header().Set("Cache-Control", "no-store")
+	if _, err := w.Write(data); err != nil {
+		log.Printf("[WARN] failed to send targets to agent %s: %v", agent, err)
 	}
 }
 

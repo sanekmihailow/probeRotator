@@ -170,7 +170,7 @@ them while the provider is made). `validate`, `run` and `daemon` check at start 
 | `transport` | Who connects | Required in the target | `integration` and its options |
 |-------------|--------------|------------------------|-------------------------------|
 | `ssh` (default) | proberotator to the server | `host`, `user`, `integration` | in the target |
-| `agent` | the agent to the daemon, needs `proberotator daemon` | `agent_id`, `token_env` (name of the env var with the agent's token) | in `agent.yml` on the server |
+| `agent` | the agent to the daemon, needs `proberotator daemon` | `agent_id`, `token_env` (name of the env var with the agent's token) | in `agent.yml` on the server or in the target, see [below](#agent-targets-described-on-the-rotator) |
 
 ```yaml
 targets:
@@ -189,6 +189,60 @@ targets:
   a reload that failed is retried in the next cycle.
 - **agent**: the agent on the server polls the daemon API with a bearer token and installs the certificate the same way,
   locally. Without TLS the daemon doesn't hand private keys to agents unless `PROBEROTATOR_ALLOW_PLAIN_HTTP` is set.
+
+### Agent without root
+
+The agent doesn't need root: it runs as its own user without a shell, which owns the certificate directory, and sudo
+allows only the check and the reload of the service. Examples: [unit](deployments/proberotator-agent.service),
+[sudoers](deployments/proberotator-agent.sudoers), [agent.yml](deployments/agent.example.yml).
+
+```sh
+useradd --system --no-create-home --shell /usr/sbin/nologin proberotator
+install -d -o proberotator -g proberotator -m 0750 /etc/nginx/ssl
+visudo -cf proberotator-agent.sudoers && install -m 0440 proberotator-agent.sudoers /etc/sudoers.d/proberotator-agent
+```
+
+- Write `sudo -n` right into `test_cmd` and `reload_cmd`, they must match sudoers. `sudo: true` doesn't fit here: it runs
+  everything through `sudo -n sh -c`, which needs sudo for any command.
+- nginx, apache and haproxy read the key as root, `0600` is enough for them. Services with their own user (Tomcat, Caddy)
+  need a common group and `key_mode: "0640"`.
+- If the agent ran as root before, give the files it installed to the new user (`chown`).
+- The user for **ssh**, unlike the agent's, needs a real shell such as `/bin/sh`.
+
+### Agent targets described on the rotator
+
+To avoid describing paths and commands on every host, describe them in the `transport: agent` target of `config.yml` and
+start the agent with `PROBEROTATOR_AGENT_REMOTE=true` (`--remote`). `agent.yml` is optional then. Put repeated parts into
+`templates` and reuse them with yaml anchors:
+
+```yaml
+templates:                         # blocks to reuse, they do nothing by themselves
+  nginx: &nginx
+    test_cmd: sudo -n /usr/sbin/nginx -t
+    reload_cmd: sudo -n /usr/bin/systemctl reload nginx
+certificates:
+  - name: example
+    targets:
+      - transport: agent
+        agent_id: web2
+        token_env: PROBEROTATOR_AGENT_WEB2_TOKEN
+        integration: nginx
+        nginx:
+          <<: *nginx
+          cert_path: /etc/nginx/ssl/example.com.crt
+          key_path: /etc/nginx/ssl/example.com.key
+```
+
+- Every integration works. The password of a Tomcat keystore stays on the host: set the variable named in
+  `keystore_password_env` for the agent.
+- The agent reads its targets on every sync, the daemon reads `config.yml` at start: restart it after a change.
+- `agent.yml` wins, option by option. The agent logs what was replaced:
+  `example: nginx cert_path /etc/ssl/a.crt is taken from agent.yml, /etc/nginx/ssl/a.crt from the server is not applied`.
+  When `agent.yml` has another `integration` for the certificate, its entry is used.
+- When a target is removed from `config.yml`, the installed files stay in place.
+
+**Security.** Whoever controls the rotator can run any command on hosts with `--remote` as the user of the agent. That is
+why such an agent refuses to run as root or over plain http, and sudoers and directory owners limit what it can do.
 
 ## Integrations
 
@@ -315,6 +369,8 @@ rm /tmp/tls.key /tmp/tls.crt
 
 Then add the certificate to `agent.yml` in the ConfigMap (`namespace: shop`, `secret: shop-example-com-tls`) and a
 target `transport: agent` with the agent's `agent_id` and `token_env` on the rotator.
+With `PROBEROTATOR_AGENT_REMOTE` all of this goes into the target itself, but the Role and RoleBinding in the cluster are
+still needed.
 
 ## History
 

@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+### Added
+- **Agent targets described on the rotator**: a `transport: agent` target takes `integration` with all its options,
+  commands included, and an agent started with `--remote` / `PROBEROTATOR_AGENT_REMOTE` gets them from the daemon
+  (`GET /v1/targets`, only the targets of its token). `agent.yml` becomes optional: what it sets wins option by option, and
+  the log shows both values. Whoever controls the rotator runs commands on such hosts as the agent's user, so `--remote`
+  refuses to run as root and over plain http.
+- `templates` in `config.yml` and `agent.yml`: a place for yaml anchors, to reuse commands and options with `<<: *name`.
+- `deployments/proberotator-agent.sudoers`: the exact commands an agent without root may run.
+
+### Changed
+- The example unit of the agent runs as the user `proberotator` without a shell instead of root. Agents already installed
+  keep working; when you switch one over, give the installed certificates to the new user.
+- `integration` of a `transport: agent` target is validated: wrong options there, ignored before, are a config error now.
+
+### Fixed
+- An agent that installs one certificate for two services (e.g. nginx and haproxy) installs it for both: the second one
+  was skipped as already installed.
+- The comment about sudo in `config.example.yml`: `sudo: true` needs passwordless sudo for all commands, a list of
+  commands in sudoers doesn't work with it.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added
@@ -123,7 +145,8 @@ dns-01 when the threshold is reached, and proberotator delivers it to the server
 - **Tests** against real software in containers: openssh-server, pebble with challtestsrv, k3s, java keytool, haproxy;
   `make e2e-k8s` runs the agent pod in k3s against a daemon on the host.
 
-[Unreleased]: https://github.com/sanekmihailow/probeRotator/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/sanekmihailow/probeRotator/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/sanekmihailow/probeRotator/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/sanekmihailow/probeRotator/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/sanekmihailow/probeRotator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/sanekmihailow/probeRotator/releases/tag/v0.1.0

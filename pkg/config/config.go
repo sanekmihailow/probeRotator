@@ -4,7 +4,6 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"net/url"
@@ -12,8 +11,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/sanekmihailow/proberotator/pkg/integration"
 	"github.com/sanekmihailow/proberotator/pkg/probe"
@@ -37,6 +34,7 @@ type Config struct {
 	ACME         ACME          `yaml:"acme"`
 	DNS          DNS           `yaml:"dns"`
 	Certificates []Certificate `yaml:"certificates"`
+	Templates    any           `yaml:"templates"` // a place for yaml anchors, not used by itself
 }
 
 // Probe selects where certificate expiry is read from.
@@ -182,8 +180,11 @@ func (c *Config) Validate() error {
 		names[cert.Name] = true
 		errs = append(errs, cert.validate(where, c.DNS), cert.validateProbeTargets(where, c.Probe.Source))
 		for _, t := range cert.Targets {
-			if use, ok := t.KeystoreUse(cert.Name); ok && t.Transport == TransportSSH {
+			if use, ok := t.KeystoreUse(cert.Name); ok {
 				key := t.Host + ":" + use.File
+				if t.Transport == TransportAgent {
+					key = "agent " + t.AgentID + ":" + use.File
+				}
 				keystores[key] = append(keystores[key], keystoreUser{cert: cert.Name, use: use})
 			}
 		}
@@ -270,6 +271,13 @@ func (t Target) validate(where string) error {
 		if t.AgentID == "" || t.TokenEnv == "" {
 			return fmt.Errorf("%s: agent transport needs agent_id and token_env", where)
 		}
+		if t.Config == (integration.Config{}) {
+			return nil // the agent has its own config for the certificate
+		}
+		// the keystore password is in the environment of the agent, not here
+		if err := t.Validate(); err != nil && !errors.Is(err, integration.ErrNoPassword) {
+			return fmt.Errorf("%s: %w", where, err)
+		}
 		return nil
 	default:
 		return fmt.Errorf("%s: transport must be %q or %q, got %q", where, TransportSSH, TransportAgent, t.Transport)
@@ -310,10 +318,8 @@ func decodeFile(path string, out any) error {
 	if err != nil {
 		return fmt.Errorf("failed to read config: %w", err)
 	}
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(out); err != nil {
-		return fmt.Errorf("failed to parse config %s: %w", path, err)
+	if err := decodeStrict(data, out); err != nil {
+		return fmt.Errorf("config %s: %w", path, err)
 	}
 	return nil
 }

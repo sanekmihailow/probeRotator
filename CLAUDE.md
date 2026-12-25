@@ -28,6 +28,7 @@ Task, plan and backlog: `.md/TASK_0.md`, `.md/PLAN_0.md`, `.md/BACKLOG.md` (not 
 ```
 cmd/proberotator/      cli (go-flags), one file per command; main.go maps the active command to command.run(ctx)
 pkg/config/            yaml config, strict decoding (unknown keys fail), defaults, validation; agent.go for agent.yml;
+                       remote.go: agent targets sent over the api, merge with agent.yml option by option;
                        idn.go: domains and probe_targets to punycode on load
 pkg/bundle/            Bundle (cert, key, not_after, fingerprint), Leaf, DaysLeft, SameDomains, SelfSigned for tests
 pkg/executor/          Interface; Local (agent) and Remote (ssh + sftp, known_hosts required unless explicitly disabled)
@@ -41,7 +42,7 @@ pkg/store/             <dir>/certs/<name>/{fullchain,chain,key}.pem + meta.json 
 pkg/acme/              CLI (runs `lego run ...`, reads <path>/certificates/<name>.{crt,key,issuer.crt}, checks version and
                        providers via `lego dnshelp`) and Lib (lego compiled in, explicit provider list); both are rotator.Issuer
 pkg/deliver/           Pusher: ssh targets via executor.Remote + integration, agent targets are left for the agent to pull;
-                       Server: daemon http api (GET /v1/certs/{name} bearer + etag, /metrics, /ping);
+                       Server: daemon http api (GET /v1/certs/{name} bearer + etag, /v1/targets, /metrics, /ping);
                        Agent: pulls with If-None-Match, rebuilds the bundle from pem, installs via executor.Local
 pkg/metrics/           tiny registry rendering the prometheus text format
 pkg/history/           <storage>/history.jsonl of changes, rotated by size with lumberjack (history-<utc>.jsonl), Read over all files
@@ -79,6 +80,11 @@ CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary,
   variable to the env var holding the secret, `vars` holds plain values. An account replaces the provider's global
   variables completely: lego-cli strips the vars `lego dnshelp` lists and sets the account's in the child env, lego-lib
   swaps os env under a mutex while the provider is made (`NewProviderWithEnv`, prefixes in providers.go)
+- agent `--remote`: targets and commands come from `GET /v1/targets` (targets matched by token, unset options left out so
+  older agents survive new ones), agent.yml wins per option and overrides are logged once; https only, refuses root:
+  the rotator runs commands as the agent's user, sudoers with exact commands limit it. An agent target without
+  `integration` is described on the agent. The keystore password env is checked on the agent only (`ErrNoPassword`)
+- `templates` in yaml configs only holds anchors
 - the daemon refuses to serve private keys to agents over plain http unless `--allow-plain-http`; agent tokens come
   from env vars named in `token_env`, compared in constant time; an unknown certificate answers 401 like a bad token
 - file integrations deploy idempotently by leaf fingerprint: stage in a temp dir as the ssh user, `install` to `*.new` with final

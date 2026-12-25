@@ -10,6 +10,9 @@ import (
 	"github.com/sanekmihailow/proberotator/pkg/bundle"
 )
 
+// ErrNoPassword means the env var named in keystore_password_env is empty on this host.
+var ErrNoPassword = errors.New("is empty")
+
 // TomcatOptions installs pem files for SSLHostConfig (tomcat 8.5+), a java keystore for
 // older setups or both. The keystore password comes from an env var on the host running
 // the deploy: the rotator for ssh targets, the agent for agent targets.
@@ -61,7 +64,7 @@ func NewTomcat(opts TomcatOptions) (*Files, error) {
 		return nil, errors.New("tomcat: keystore_password_env is required with keystore_path")
 	}
 	if spec.password = os.Getenv(opts.KeystorePasswordEnv); spec.password == "" {
-		return nil, fmt.Errorf("tomcat: keystore password env %s is empty", opts.KeystorePasswordEnv)
+		return nil, fmt.Errorf("tomcat: keystore password env %s %w", opts.KeystorePasswordEnv, ErrNoPassword)
 	}
 	f.keystore, f.keystorePath = &spec, opts.KeystorePath
 	return f, nil

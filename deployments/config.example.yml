@@ -32,6 +32,11 @@ dns:
     #   env: {SELECTELV2_USERNAME: SEL_B_USER, SELECTELV2_PASSWORD: SEL_B_PASSWORD}
     #   vars: {SELECTELV2_ACCOUNT_ID: "123456", SELECTELV2_PROJECT_ID: "project-uuid"}   # plain values, not secrets
 
+templates:                         # blocks to reuse with yaml anchors: "<<: *agent-nginx" below
+  nginx: &agent-nginx
+    test_cmd: sudo -n /usr/sbin/nginx -t
+    reload_cmd: sudo -n /usr/bin/systemctl reload nginx
+
 certificates:
   - name: example                  # file name in storage and lego, a-z 0-9 . _ -
     domains: [example.com, "*.example.com"]   # names like президент.рф work too, converted to punycode
@@ -57,12 +62,19 @@ certificates:
           owner: root:root
           # cert_mode: "0644"      # cert_path and chain_path
           # key_mode: "0600"       # key_path; "0640" with owner root:ssl-cert lets a group read the key
-          sudo: true               # deploy user needs passwordless sudo for install, cp, mv, nginx -t, systemctl
+          sudo: true               # every command runs as "sudo -n sh -c ...": passwordless sudo for all commands
           # test_cmd: nginx -t
           # reload_cmd: systemctl reload nginx
       - transport: agent           # the agent on web2 pulls the certificate from the daemon
         agent_id: web2
-        token_env: PROBEROTATOR_AGENT_WEB2_TOKEN   # env var with the agent's token; integration is set in its agent.yml
+        token_env: PROBEROTATOR_AGENT_WEB2_TOKEN   # env var with the agent's token
+        # what to install is described here for agents started with --remote, and in agent.yml on
+        # web2 for the others; with --remote agent.yml only overrides these values
+        integration: nginx
+        nginx:
+          <<: *agent-nginx
+          cert_path: /etc/nginx/ssl/example.com.crt
+          key_path: /etc/nginx/ssl/example.com.key
 
 # other integrations, the options block is named after the integration:
 #
