@@ -140,12 +140,16 @@ the binary takes its version from the tag (`git describe` in the Makefile, `-X m
 `SHA256SUMS`, notes from the version's
 CHANGELOG section (`.github/scripts/release-notes.sh`), so the CHANGELOG section must exist before tagging.
 
-Order of a release, so that one PR is enough:
+Pull requests never make a release: a PR is named after its change, without `Release` and a version, and its entries stay
+under `[Unreleased]`. It is merged with a merge commit, not squashed. A release is made on `main`, only when the user asks
+for it:
 
-1. while the work goes on, entries stay under `[Unreleased]` and the PR is named after the change, without `Release`;
-2. when the user says to merge and release, the last commit of the same branch moves them into `[X.Y.Z]` with the date of
-   the merge, and the PR is renamed to `Release vX.Y.Z: ...`; for a merge without a release skip this step;
-3. after the merge the tag goes on `main`: never before it, the release workflow refuses a tag that is not on `main`.
+1. a commit `Release vX.Y.Z: <main changes>` on `main`, with 2-5 short points in the body, changes only the CHANGELOG: the
+   entries move into `[X.Y.Z]` with the date of the release. The section becomes the notes on github, so every entry is cut to
+   one short sentence and ends with links to its PRs: `([#7](https://github.com/sanekmihailow/probeRotator/pull/7))`. The compare link at the bottom
+   of the CHANGELOG becomes the first line of the notes;
+2. the tag `vX.Y.Z` goes on that commit: the release workflow refuses a tag that is not on `main`;
+3. the user confirms the push of the commit and the tag.
 
 ## Build, lint and test
 
