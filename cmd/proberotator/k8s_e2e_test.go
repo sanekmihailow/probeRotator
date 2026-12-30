@@ -129,7 +129,7 @@ certificates:
 	manifest, err := os.ReadFile("../../deployments/kubernetes/agent.yaml")
 	require.NoError(t, err)
 	m := string(manifest)
-	m = strings.Replace(m, "image: proberotator:latest", "image: "+image, 1)
+	m = strings.Replace(m, "image: docker.io/sanekmihailow/proberotator:latest", "image: "+image, 1)
 	m = strings.Replace(m, `"https://rotator.example.com:8443"`, fmt.Sprintf(`"https://%s:%d"`, gateway, port), 1)
 	m = strings.Replace(m, "token: change-me-to-the-agent-token", "token: token-of-the-k8s-agent", 1)
 	m = strings.Replace(m, "    -----BEGIN CERTIFICATE-----\n    ca of the rotator api (--tls-cert of the daemon), drop api-ca.crt for a public ca\n    -----END CERTIFICATE-----\n",

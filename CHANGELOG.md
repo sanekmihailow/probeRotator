@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Container images for linux/amd64 and linux/arm64 with every release: `sanekmihailow/proberotator` on Docker Hub and
+  `ghcr.io/sanekmihailow/proberotator`, tags `X.Y.Z`, `X.Y` and `latest`. One image for the daemon and
+  for the agent, e.g. in kubernetes: no need to build it anymore.
+
+### Changed
+- The image is based on alpine 3.22, 3.21 is out of support.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
