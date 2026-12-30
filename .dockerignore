@@ -2,6 +2,8 @@
 .github
 .claude
 .md
+.tmp
+.env
 .bin
 coverage*.out
 *.log

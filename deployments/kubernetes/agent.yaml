@@ -104,7 +104,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: agent
-          image: proberotator:latest           # the image built from this repository
+          image: docker.io/sanekmihailow/proberotator:latest   # better pin a version: X.Y.Z
           imagePullPolicy: IfNotPresent
           args: [agent]
           env:

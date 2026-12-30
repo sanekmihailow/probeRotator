@@ -32,13 +32,15 @@ proberotator run --dry-run
 
 ### Docker
 
-В образе proberotator и lego v5; blackbox_exporter запускается рядом своим контейнером.
+В [`sanekmihailow/proberotator`](https://hub.docker.com/r/sanekmihailow/proberotator) на Docker Hub (зеркало
+`ghcr.io/sanekmihailow/proberotator`) лежат proberotator и lego v5 для linux/amd64 и linux/arm64, теги `X.Y.Z`, `X.Y` и
+`latest`; blackbox_exporter запускается рядом своим контейнером. Этот же образ работает агентом: команда `agent`.
+`make docker` собирает его из исходников.
 
 ```sh
-make docker
 docker run -d --name proberotator --env-file proberotator.env \
   -v /etc/proberotator:/etc/proberotator:ro -v proberotator-data:/data -p 8443:8443 \
-  proberotator:<revision>            # по умолчанию daemon; работают и "run", "check", "validate"
+  sanekmihailow/proberotator:latest   # по умолчанию daemon; работают и "run", "check", "validate"
 ```
 
 ## Режимы
