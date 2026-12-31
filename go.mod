@@ -1,6 +1,6 @@
 module github.com/sanekmihailow/proberotator
 
-go 1.26.5
+go 1.26.12
 
 require (
 	github.com/go-acme/lego/v5 v5.10.3
