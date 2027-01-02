@@ -61,7 +61,8 @@ changes nothing), `run` (one renewal cycle: `--dry-run`, `--force`, `--cert name
 Dockerfile: build with go, lego v5 release binary verified by checksum, alpine runtime (sh kept for lego exec scripts).
 The first two stages run on `$BUILDPLATFORM` and cross compile; the release workflow pushes one image (daemon and agent) for
 amd64 and arm64 to ghcr.io, and to docker hub when `DOCKERHUB_USERNAME` (variable) and `DOCKERHUB_TOKEN` (secret) are set.
-CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary, mocks up to date, golangci-lint, image build.
+CI (`.github/workflows/ci.yml`): full tests with containers and the lego binary, mocks up to date, golangci-lint, image build,
+govulncheck for the code and trivy for the image: a new vulnerability fails the build, update go in `go.mod` or the package.
 
 ### Key rules of the domain
 

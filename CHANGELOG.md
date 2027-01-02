@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- The release binaries are built with go 1.26.12 instead of 1.26.5: known vulnerabilities of its tls and http code are
+  fixed. Update the binary on every host, the daemon and the agents use this code.
+- The docker image takes the current alpine packages: busybox, openssl and zlib of 0.5.1 had known vulnerabilities.
+
 ## [0.5.1] - 2026-12-30
 
 ### Added

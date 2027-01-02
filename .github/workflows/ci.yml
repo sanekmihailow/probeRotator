@@ -11,6 +11,8 @@ permissions:
 
 env:
   LEGO_VERSION: "5.10.3"
+  # 0.77.0
+  TRIVY: aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 jobs:
   test:
@@ -42,6 +44,9 @@ jobs:
           go generate ./...
           git diff --exit-code
 
+      - name: no known vulnerabilities in the code that is called
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16
@@ -56,5 +61,14 @@ jobs:
         with:
           context: .
           push: false
+          load: true
           build-args: REVISION=${{ github.ref_name }}-${{ github.sha }}
           tags: proberotator:ci
+
+      # trivy runs from an image pinned by digest, its vulnerability database is always fresh
+      - name: no fixable high or critical vulnerabilities in the image
+        run: |
+          mkdir -p "$RUNNER_TEMP/scan"
+          docker save proberotator:ci -o "$RUNNER_TEMP/scan/image.tar"
+          docker run --rm -v "$RUNNER_TEMP/scan:/scan:ro" "$TRIVY" image --input /scan/image.tar \
+            --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1

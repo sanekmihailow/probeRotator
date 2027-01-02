@@ -21,9 +21,10 @@ RUN apk add --no-cache curl && cd /tmp && \
     grep " lego_v${LEGO_VERSION}_linux_${TARGETARCH}.tar.gz\$" sums.txt | sed 's/  .*/  lego.tgz/' | sha256sum -c - && \
     tar -xzf lego.tgz -C /usr/local/bin lego
 
-# run stage: proberotator and lego; sh stays for lego exec provider scripts
+# run stage: proberotator and lego; sh stays for lego exec provider scripts. The base image is
+# rebuilt rarely, apk upgrade brings the security fixes released since then
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates tzdata && adduser -D -u 1000 proberotator && \
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates tzdata && adduser -D -u 1000 proberotator && \
     mkdir -p /data /etc/proberotator && chown proberotator /data
 COPY --from=lego /usr/local/bin/lego /usr/local/bin/lego
 COPY --from=build /proberotator /usr/local/bin/proberotator
